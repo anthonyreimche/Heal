@@ -9,9 +9,10 @@
 
 import { HealPanel } from "./HealPanel";
 import { initRuntime } from "./rt";
-import type { Line, SafelightAPI } from "./safelight";
+import type { SafelightAPI } from "./safelight";
 import { setHealSourceImage } from "./heal-source";
-import { healStage } from "./stages";
+import { NEW_SOURCE_ACTION, newSource } from "./new-source";
+import { type Line, healStage } from "./stages";
 import { resetHealTool, setHealTool } from "./state";
 import { healCss } from "./styles";
 
@@ -39,6 +40,7 @@ export function activate(host: SafelightAPI): void {
       void host.stores.useDevelopStore.getState().resetParams(["retouch"], "Reset Heal");
     },
   });
+  host.registerKeybinding({ id: NEW_SOURCE_ACTION, label: "New heal source", category: "Develop", defaultCombo: "/", handler: newSource });
   for (const s of stop) s();
   // The source search reads the open photo's pixels, which core hands over
   // once the photo has a frame and again for each new one.

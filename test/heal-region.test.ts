@@ -12,6 +12,7 @@ import {
   regionBandWidth,
   regionEscape,
   runsMeet,
+  runsShared,
   spotRegion,
 } from "../src/heal-region";
 import type { HealRegion, RegionRaster, RowRuns } from "../src/heal-region";
@@ -284,6 +285,25 @@ describe("rasterizeRegion", () => {
         }
       }
       expect(disagree).toEqual([]);
+    }
+  });
+  it("counts the pixels a shifted copy of the blemish shares with the blemish, as a pixel walk does", () => {
+    for (const region of [ring, small, slant]) {
+      const r = raster(region, 200, 200);
+      const blemish = new Set(runPixels(r.interiorRuns));
+      const disagree: string[] = [];
+      for (let ty = -24; ty <= 24; ty += 3) {
+        for (let tx = -24; tx <= 24; tx += 3) {
+          let walk = 0;
+          for (const p of blemish) {
+            const [x, y] = p.split(",").map(Number);
+            if (blemish.has(`${x + tx},${y + ty}`)) walk++;
+          }
+          if (runsShared(r.interiorRuns, r.interiorRuns, tx, ty) !== walk) disagree.push(`${tx},${ty}`);
+        }
+      }
+      expect(disagree).toEqual([]);
+      expect(runsShared(r.interiorRuns, r.interiorRuns, 0, 0)).toBe(blemish.size);
     }
   });
 });

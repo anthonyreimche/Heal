@@ -11,7 +11,11 @@
 // and writes nothing into main() itself. While this extension is away core's
 // stand-in returns the source as it is.
 
-import type { Line, ProcessingStageContribution, UniformDeclaration } from "./safelight";
+import type { ProcessingStageContribution, RetouchSpot, UniformDeclaration } from "./safelight";
+
+/** A release line: the process version its stage text was written for, and
+ *  the extension's major version. */
+export type Line = 1 | 2 | 3;
 
 export const STAGE_ID = "safelight.heal.retouch";
 
@@ -26,7 +30,8 @@ const healSourceColour = (line: Line): string =>
     // (srgbToLinear) is undefined below -0.055, which the correction can reach.
     if (!uLinear) srcCol = clamp(srcCol, 0.0, 1.0);`;
 
-const healHelpers = (line: Line): string => `// ---- Retouch: spot heal / clone -------------------------------------------
+// Lines 1 and 2 are frozen: photos developed on them keep drawing as they did.
+const frozenHelpers = (line: Line): string => `// ---- Retouch: spot heal / clone -------------------------------------------
 // Closed-form gradient-domain (membrane) correction for a heal spot. Samples the
 // boundary mismatch (destination - source) just outside the disc and interpolates
 // it across the interior with inverse-distance (Shepard) weights — a smooth
@@ -117,6 +122,154 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
   return c;
 }`;
 
+/** Line 3's membrane: `points` footprints round the spot at `ring` radii, each
+ *  the mean of `taps` texels `spread` radii apart (a texel and a half at least,
+ *  so each tap is a texel of its own), weighted by 1 / (d² + (soften·radius)²).
+ *  A single texel, weighted by 1 / d², took over the spot's edge wherever a
+ *  boundary point sat beside it, and a noisy one left a coloured blotch. */
+export const MEMBRANE = {
+  points: 16,
+  ring: 1.15,
+  spread: 0.08,
+  soften: 0.5,
+  taps: [[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]] as const,
+};
+
+/** A footprint's weight at distance `d` from the point it sits on (aspect space). */
+export const membraneWeight = (d: number, radius: number): number =>
+  1 / (d * d + (MEMBRANE.soften * radius) ** 2);
+
+/** The footprints' centres about the spot's centre (aspect space), for a spot
+ *  large enough that the texel floor on the spread doesn't move them out. */
+export const membraneTaps = (radius: number): { x: number; y: number }[] =>
+  Array.from({ length: MEMBRANE.points }, (_, k) => {
+    const a = ((k + 0.5) / MEMBRANE.points) * 2 * Math.PI;
+    return { x: Math.cos(a) * radius * MEMBRANE.ring, y: Math.sin(a) * radius * MEMBRANE.ring };
+  });
+
+const tapList = MEMBRANE.taps.map(([x, y]) => `vec2(${x.toFixed(1)}, ${y.toFixed(1)})`).join(", ");
+
+// Line 3: the membrane reads footprints clear of the spot, and a stroke heal is
+// recoloured as a circle heal is.
+const line3Helpers = (): string => `// ---- Retouch: spot heal / clone -------------------------------------------
+const int kHealRingPoints = ${MEMBRANE.points};
+const int kHealTaps = ${MEMBRANE.taps.length};
+const vec2 kHealTap[kHealTaps] = vec2[kHealTaps](${tapList});
+
+// A heal's recoloured source. The correction may darken a channel to black but
+// not past it, where a linear source holds nothing; a display-encoded source
+// holds nothing outside [0, 1], and its decode is undefined below -0.055.
+vec3 healRecolour(vec3 s, vec3 corr) {
+  vec3 r = max(s + corr, min(s, vec3(0.0)));
+  return uLinear ? r : clamp(r, 0.0, 1.0);
+}
+
+// The sRGB curve and its inverse, floored at black.
+vec3 healEncode(vec3 v) {
+  vec3 c = max(v, vec3(0.0));
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+vec3 healDecode(vec3 e) {
+  vec3 c = max(e, vec3(0.0));
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+// A heal's source under a flat recolour. The search measured it on the 8-bit
+// sRGB search image, so a linear source takes it on that encoding: added to
+// linear values, a shadow took the whole offset and went black or grey.
+vec3 healShift(vec3 s, vec3 corr) {
+  return uLinear ? healDecode(healEncode(s) + corr) : clamp(s + corr, 0.0, 1.0);
+}
+
+// Closed-form gradient-domain (membrane) correction for a heal spot: the
+// boundary mismatch (destination - source) round the disc, interpolated across
+// it with softened inverse-distance weights. Both terms sample uImage, so the
+// correction stays in source space.
+vec3 membraneCorrection(vec2 dst, vec2 src, vec4 tc, float radius, vec2 uv) {
+  vec2 q = vec2((uv.x - dst.x) * uImageAspect, uv.y - dst.y);
+  float spread = max(radius * ${MEMBRANE.spread.toFixed(2)}, 1.5 / float(textureSize(uImage, 0).y));
+  // Every tap stays outside the disc, however few texels the spot spans.
+  float ring = max(radius * ${MEMBRANE.ring.toFixed(2)}, radius + spread * 1.5);
+  float soften2 = radius * radius * ${(MEMBRANE.soften * MEMBRANE.soften).toFixed(4)};
+  vec3 acc = vec3(0.0);
+  float wsum = 0.0;
+  for (int k = 0; k < kHealRingPoints; k++) {
+    float a = (float(k) + 0.5) / float(kHealRingPoints) * 6.2831853;
+    vec2 e = vec2(cos(a), sin(a)) * ring;
+    vec3 delta = vec3(0.0);
+    for (int t = 0; t < kHealTaps; t++) {
+      vec2 p = e + kHealTap[t] * spread;
+      vec2 dUv = clamp(dst + vec2(p.x / uImageAspect, p.y), 0.0, 1.0);
+      // The patch fetch's inverse rotate and scale, so the source tap is the
+      // same place in the copied texture.
+      float rx = (tc.x * p.x + tc.y * p.y) * tc.z;
+      float ry = (-tc.y * p.x + tc.x * p.y) * tc.z;
+      vec2 sUv = clamp(src + vec2(rx / uImageAspect, ry), 0.0, 1.0);
+      // Explicit LOD: divergent control flow leaves auto-LOD derivatives undefined.
+      delta += textureLod(uImage, dUv, 0.0).rgb - textureLod(uImage, sUv, 0.0).rgb;
+    }
+    vec2 d = q - e;
+    float w = 1.0 / (dot(d, d) + soften2);
+    acc += delta * (w / float(kHealTaps));
+    wsum += w;
+  }
+  return acc / max(wsum, 1e-8);
+}
+
+vec3 applyRetouch(vec2 uv, vec3 base) {
+  vec3 c = base;
+  for (int i = 0; i < MAX_SPOTS; i++) {
+    if (i >= uSpotCount) break;
+    vec4 a = uSpotA[i];
+    vec4 b = uSpotB[i];
+    vec2 dst = a.xy;
+    vec2 src = a.zw;
+    vec4 tc = uSpotC[i];             // cosA, sinA, 1/scale
+    float radius = max(b.x, 1e-4);
+    float feather = b.y;
+    float opacity = b.z;
+    // Aspect-corrected, so the disc stays round on screen.
+    float dx = (uv.x - dst.x) * uImageAspect;
+    float dy = uv.y - dst.y;
+    float dist = length(vec2(dx, dy));
+    // The marked radius is replaced outright; feather fades out beyond it, to
+    // twice the radius at feather 1.
+    float edge = radius * (1.0 + feather);
+    if (dist >= edge) continue;
+    float w = opacity * (1.0 - smoothstep(radius, edge, dist));
+    if (w <= 0.0) continue;
+    float rx = (tc.x * dx + tc.y * dy) * tc.z;
+    float ry = (-tc.y * dx + tc.x * dy) * tc.z;
+    vec2 sUv = clamp(src + vec2(rx / uImageAspect, ry), 0.0, 1.0);
+    // Heal spots (b.w > 0.5) take the membrane; clones, and heals with the
+    // membrane toggled off, the flat mean offset (zero for a clone).
+    vec3 tapped = textureLod(uImage, sUv, 0.0).rgb;
+    vec3 healed = (uMembraneHeal && b.w > 0.5)
+      ? healRecolour(tapped, membraneCorrection(dst, src, tc, radius, uv))
+      : healShift(tapped, uSpotTint[i].rgb);
+    c = mix(c, healed, w);
+  }
+  // Brush strokes: painted coverage from the atlas, one source offset and one
+  // flat recolour each (zero for a clone).
+  if (uRetouchCount > 0) {
+    vec4 rcov = texture(uRetouchTex, uv);
+    for (int i = 0; i < MAX_RBRUSH; i++) {
+      if (i >= uRetouchCount) break;
+      int ch = uRetouchCh[i];
+      float cov = ch == 0 ? rcov.r : (ch == 1 ? rcov.g : (ch == 2 ? rcov.b : rcov.a));
+      vec4 rd = uRetouchData[i];
+      float w = cov * rd.z;
+      if (w <= 0.0) continue;
+      vec2 sUv = clamp(uv + rd.xy, 0.0, 1.0);
+      vec3 tapped = textureLod(uImage, sUv, 0.0).rgb;
+      c = mix(c, healShift(tapped, uRetouchTint[i].rgb), w);
+    }
+  }
+  return c;
+}`;
+
+const healHelpers = (line: Line): string => (line === 3 ? line3Helpers() : frozenHelpers(line));
+
 /** The most circle spots and brush strokes the program draws. */
 export const MAX_SPOTS = 32;
 export const MAX_RBRUSH = 4;
@@ -152,6 +305,7 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
     { key: "uRetouchCh", glslType: "int", length: MAX_RBRUSH, size: "MAX_RBRUSH", default: [0, 0, 0, 0] },
     spotArray("uRetouchData", "MAX_RBRUSH", MAX_RBRUSH),
     { key: "uMembraneHeal", glslType: "bool", default: true },
+    ...(line === 3 ? [spotArray("uRetouchTint", "MAX_RBRUSH", MAX_RBRUSH)] : []),
   ],
   textures: [{ key: "uRetouchTex", kind: "atlas" }],
   patch: { active: ["uSpotCount", "uRetouchCount"] },
@@ -161,7 +315,7 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
     const brushes = shown
       .flatMap((s) => (s.shape === "brush" && s.dabs && s.dabs.length > 0 ? [{ ...s, dabs: s.dabs }] : []))
       .slice(0, MAX_RBRUSH);
-    const tint = (s: (typeof circles)[number], v: number | undefined) => (s.mode === "clone" ? 0 : (v ?? 0));
+    const tint = (s: RetouchSpot, v: number | undefined) => (s.mode === "clone" ? 0 : (v ?? 0));
     return {
       uSpotCount: circles.length,
       uSpotA: rowsOf(circles.map((s) => [s.dstX, s.dstY, s.srcX, s.srcY]), MAX_SPOTS),
@@ -184,6 +338,12 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
         MAX_RBRUSH,
       ),
       uRetouchTex: brushes.map((s) => ({ id: s.id, dabs: s.dabs })),
+      ...(line === 3 && {
+        uRetouchTint: rowsOf(
+          brushes.map((s) => [tint(s, s.recolorR), tint(s, s.recolorG), tint(s, s.recolorB), 0]),
+          MAX_RBRUSH,
+        ),
+      }),
     };
   },
 });

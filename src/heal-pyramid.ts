@@ -11,6 +11,9 @@
 
 // Levels stop before the long edge drops below this.
 const MIN_LEVEL_EDGE = 32;
+// Squared luma step (0..255) added before a detail map's log, so flat
+// surfaces read alike whatever their faint noise.
+const DETAIL_FLOOR = 9;
 
 export interface LevelPixels {
   w: number;
@@ -23,6 +26,8 @@ export class HealPyramid {
   readonly widths: number[] = [];
   readonly heights: number[] = [];
   private readonly levels: LevelPixels[] = [];
+  private readonly steps = new Map<number, Float32Array>();
+  private readonly details = new Map<number, Float32Array[]>();
 
   constructor(data: Uint8ClampedArray, w: number, h: number) {
     this.levels.push({ w, h, data, stride: 4 });
@@ -39,6 +44,45 @@ export class HealPyramid {
 
   get count(): number {
     return this.heights.length;
+  }
+
+  /** The detail level `i` is too coarse to show, one map per finer level k
+   *  (0 .. i-1): the log of level k's squared luma steps, averaged over each
+   *  level-i pixel. Ripples and grass a coarse level smooths flat stay apart
+   *  from sky and snow here. Built on first request. */
+  detail(i: number): Float32Array[] {
+    const have = this.details.get(i);
+    if (have) return have;
+    const maps: Float32Array[] = [];
+    for (let k = 0; k < i; k++) {
+      let map = this.step(k);
+      for (let j = k; j < i; j++) map = halve(map, this.widths[j], this.widths[j + 1], this.heights[j + 1]);
+      for (let o = 0; o < map.length; o++) map[o] = Math.log(map[o] + DETAIL_FLOOR);
+      maps.push(map);
+    }
+    this.details.set(i, maps);
+    return maps;
+  }
+
+  // Level k's mean squared luma step to its right and lower neighbours, per
+  // pixel (back to the left and upper ones on the last column and row).
+  private step(k: number): Float32Array {
+    const have = this.steps.get(k);
+    if (have) return have;
+    const { w, h, data, stride } = this.pixels(k);
+    const luma = new Float32Array(w * h);
+    for (let o = 0; o < w * h; o++) luma[o] = (data[o * stride] + data[o * stride + 1] + data[o * stride + 2]) / 3;
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const o = y * w + x;
+        const across = w < 2 ? 0 : x + 1 < w ? luma[o + 1] - luma[o] : luma[o] - luma[o - 1];
+        const down = h < 2 ? 0 : y + 1 < h ? luma[o + w] - luma[o] : luma[o] - luma[o - w];
+        out[o] = (across * across + down * down) / 2;
+      }
+    }
+    this.steps.set(k, out);
+    return out;
   }
 
   // Level i's pixels, box-halved from the level above on first request.
@@ -64,6 +108,18 @@ export class HealPyramid {
     }
     return this.levels[i];
   }
+}
+
+// A per-pixel map of a `w`-wide level box-halved to the next level's `nw` × `nh`.
+function halve(map: Float32Array, w: number, nw: number, nh: number): Float32Array {
+  const out = new Float32Array(nw * nh);
+  for (let y = 0; y < nh; y++) {
+    for (let x = 0; x < nw; x++) {
+      const top = 2 * y * w + 2 * x;
+      out[y * nw + x] = (map[top] + map[top + 1] + map[top + w] + map[top + w + 1]) / 4;
+    }
+  }
+  return out;
 }
 
 export interface FeatureCrop {

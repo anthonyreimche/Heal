@@ -7,21 +7,24 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LINE, PANEL_ID, STYLESHEET_ID, activate, deactivate } from "../src/index";
 import { React } from "../src/rt";
-import type { DevelopParams, Line, ProcessingStageContribution, RetouchSpot } from "../src/safelight";
+import type { DevelopParams, ProcessingStageContribution, RetouchSpot, StageDeriveContext } from "../src/safelight";
 import { HealPanel } from "../src/HealPanel";
 import { HEAL_TOOL, HealCanvas } from "../src/HealCanvas";
-import { MAX_SPOTS, STAGE_ID, healStage } from "../src/stages";
+import { type Line, MAX_RBRUSH, MAX_SPOTS, STAGE_ID, healStage } from "../src/stages";
 import { healTool, setHealTool } from "../src/state";
+import { NEW_SOURCE_ACTION } from "../src/new-source";
+import { setHealSourceImage } from "../src/heal-source";
 import { fakeApi, PARAMS, type Rig } from "./support/fake-api";
 
 // jsdom has no pointer capture.
 HTMLElement.prototype.setPointerCapture ??= () => {};
 
-/** core's ESSENTIAL_LINE_HASHES for safelight.heal.retouch. */
+/** core's ESSENTIAL_LINE_HASHES for safelight.heal.retouch. Line 3 took the
+ *  footprint membrane and the stroke recolour in 3.1.1; core's copy follows it. */
 const LINE_HASHES: Record<Line, string> = {
   1: "747ee2bf13ec1faaefaf6369283678f1bbcd97ef8de2bfe69c43b1ce6d671767",
   2: "7d48e923e283d2a22f084c7fe42009bf25c480a880d8cc977bac37849782b8a7",
-  3: "7d48e923e283d2a22f084c7fe42009bf25c480a880d8cc977bac37849782b8a7",
+  3: "da079ffb71574c208b3649be86854ea0619a6f1237054f1d015e6f299fde4870",
 };
 
 /** What a line's hash covers, as the app's stageText writes it. */
@@ -30,6 +33,9 @@ const stageText = (s: ProcessingStageContribution): string =>
     s.id, s.phase, s.priority ?? null, s.anchor ?? null, s.glsl, s.helpers ?? null, s.uniforms, s.textures ?? null,
     ...(s.defines ? [s.defines, s.patch ?? null] : []),
   ]);
+
+/** The heal stage reads no settings. */
+const DERIVE: StageDeriveContext = { settings: <T,>(_key: string, fallback: T) => fallback };
 
 const spot = (over: Partial<RetouchSpot> = {}): RetouchSpot => ({
   id: "s1",
@@ -64,6 +70,7 @@ beforeEach(() => {
 afterEach(() => {
   deactivate();
   cleanup();
+  setHealSourceImage(new Uint8ClampedArray(0), 0, 0);
 });
 
 describe("activate", () => {
@@ -121,7 +128,7 @@ describe("the stage", () => {
         spot({ id: "hidden", visible: false }),
         spot({ id: "c", mode: "clone", angle: Math.PI / 2, scale: 2 }),
       ],
-    });
+    }, DERIVE);
     expect(values.uSpotCount).toBe(2);
     const a = values.uSpotA as number[];
     expect(a).toHaveLength(MAX_SPOTS * 4);
@@ -142,7 +149,7 @@ describe("the stage", () => {
         spot({ id: "empty", shape: "brush", dabs: [] }),
         spot({ id: "b2", shape: "brush", dabs, opacity: 50, srcX: 0.6, srcY: 0.5 }),
       ],
-    });
+    }, DERIVE);
     expect(values.uSpotCount).toBe(0);
     expect(values.uRetouchCount).toBe(2);
     expect(values.uRetouchTex).toEqual([{ id: "b1", dabs }, { id: "b2", dabs }]);
@@ -150,6 +157,23 @@ describe("the stage", () => {
     const data = values.uRetouchData as number[];
     expect(data.slice(0, 3)).toEqual([0.3 - 0.5, 0.4 - 0.5, 0.8]);
     expect(data.slice(4, 7)).toEqual([0.6 - 0.5, 0, 0.5]);
+  });
+
+  it("recolours each heal stroke on line 3, as a circle heal is, and leaves a clone stroke as it is", () => {
+    const dabs = [{ x: 0.5, y: 0.5, radius: 0.02, erase: false, feather: 0.5 }];
+    const retouch = [
+      spot({ id: "b1", shape: "brush", dabs }),
+      spot({ id: "b2", shape: "brush", dabs, mode: "clone" }),
+    ];
+    const values = healStage(3).derive!({ ...PARAMS, retouch }, DERIVE);
+    expect(values.uRetouchTint).toEqual([0.1, 0.2, 0.3, 0, 0, 0, 0, 0, ...new Array((MAX_RBRUSH - 2) * 4).fill(0)]);
+    expect(healStage(3).uniforms.map((u) => u.key)).toContain("uRetouchTint");
+    expect(healStage(3).helpers).toContain("healShift(tapped, uRetouchTint[i].rgb)");
+    // The frozen lines draw a stroke as a copy, as they always did.
+    for (const line of [1, 2] as const) {
+      expect(healStage(line).derive!({ ...PARAMS, retouch }, DERIVE)).not.toHaveProperty("uRetouchTint");
+      expect(healStage(line).uniforms.map((u) => u.key)).not.toContain("uRetouchTint");
+    }
   });
 });
 
@@ -183,16 +207,19 @@ describe("the panel", () => {
     expect(mode("Clone").dataset.active).toBe("true");
   });
 
-  it("selects a spot from a real button in its row, pressed while selected", () => {
+  it("lists the spots as the kit's rows, the selected one marked current", () => {
     setParams({ retouch: [spot(), spot({ id: "s2", mode: "clone" })] });
-    render(<HealPanel />);
+    const { container } = render(<HealPanel />);
+    const list = screen.getByRole("list", { name: "Spots" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    expect(container.querySelector(".safelight-heal-spot")).toBeNull();
     const second = button("Clone 2");
-    expect(second.getAttribute("aria-pressed")).toBe("false");
+    expect(second.getAttribute("aria-current")).toBeNull();
     fireEvent.click(second);
     expect(healTool().selectedSpotId).toBe("s2");
     expect(rig.held()).toBe(HEAL_TOOL);
-    expect(button("Clone 2").getAttribute("aria-pressed")).toBe("true");
-    expect(button("Heal 1").getAttribute("aria-pressed")).toBe("false");
+    expect(button("Clone 2").getAttribute("aria-current")).toBe("true");
+    expect(button("Heal 1").getAttribute("aria-current")).toBeNull();
   });
 
   it("holds the canvas with the heal tool, and Done lets go and drops the selection", () => {
@@ -231,6 +258,17 @@ describe("the panel", () => {
     expect(rig.calls).toEqual([]);
   });
 
+  it("heads the spot settings with the kit's Section, the controls in a Stack", () => {
+    const { container } = render(<HealPanel />);
+    const section = screen.getByText("New spot defaults").closest("[data-section]");
+    if (!section) throw new Error("the heading is not a kit Section");
+    const stack = section.querySelector(":scope > [data-stack]");
+    expect(stack?.getAttribute("data-gap")).toBe("2");
+    expect(stack?.querySelector("[data-segmented]")).toBeTruthy();
+    expect(stack?.querySelectorAll("[data-slider]")).toHaveLength(3);
+    expect(container.querySelector(".safelight-heal-caption")).toBeNull();
+  });
+
   it("edits the selected spot instead, committing each change", () => {
     setParams({ retouch: [spot()] });
     setHealTool({ selectedSpotId: "s1" });
@@ -245,22 +283,93 @@ describe("the panel", () => {
     expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([{ commitEdit: "Spot Size" }, { commitEdit: "Spot Mode" }]);
   });
 
-  it("lists the spots: the eye hides one, × deletes it, a click selects it", () => {
+  it("snaps a typed Feather or Opacity to the slider's whole steps, as core's sliders do", () => {
+    const { container } = render(<HealPanel />);
+    const [, feather, opacity] = rig.sliders(container);
+    act(() => feather.onChange(20.4));
+    act(() => opacity.onChange(60.6));
+    expect(healTool()).toMatchObject({ feather: 20, opacity: 61 });
+    setParams({ retouch: [spot()] });
+    act(() => setHealTool({ selectedSpotId: "s1" }));
+    const [, spotFeather, spotOpacity] = rig.sliders(container);
+    act(() => spotFeather.onChange(33.3));
+    act(() => spotOpacity.onChange(70.5));
+    expect(params().retouch[0]).toMatchObject({ feather: 33, opacity: 71 });
+    expect(rig.sliders(container).slice(1).map((s) => s.value)).toEqual([33, 71]);
+  });
+
+  it("snaps a typed Size to the slider's whole steps, for new spots and the selected one", () => {
+    const { container } = render(<HealPanel />);
+    const [size] = rig.sliders(container);
+    act(() => size.onChange(7.6));
+    expect(healTool().size).toBe(0.08);
+    setParams({ retouch: [spot()] });
+    act(() => setHealTool({ selectedSpotId: "s1" }));
+    const [spotSize] = rig.sliders(container);
+    act(() => spotSize.onChange(12.4));
+    expect(params().retouch[0].radius).toBe(0.12);
+  });
+
+  it("hides a spot from its row's eye, shows it again, and deletes one from its ×", () => {
     setParams({ retouch: [spot(), spot({ id: "s2", mode: "clone" })] });
     render(<HealPanel />);
     expect(screen.getByText("2/32 spots")).toBeTruthy();
-    fireEvent.click(screen.getAllByTitle("Hide")[0]);
+    fireEvent.click(button("Hide Heal 1"));
     expect(params().retouch[0].visible).toBe(false);
-    fireEvent.click(screen.getByText("Clone 2"));
+    expect(button("Heal 1").closest("li")?.hasAttribute("data-dimmed")).toBe(false);
+    fireEvent.click(button("Show Heal 1"));
+    expect(params().retouch[0].visible).toBe(true);
+    fireEvent.click(button("Clone 2"));
     expect(healTool().selectedSpotId).toBe("s2");
-    expect(rig.held()).toBe(HEAL_TOOL);
-    fireEvent.click(screen.getAllByTitle("Delete")[1]);
+    fireEvent.click(button("Delete Clone 2"));
     expect(params().retouch.map((s) => s.id)).toEqual(["s1"]);
     expect(healTool().selectedSpotId).toBeNull();
     expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([
       { commitEdit: "Spot Visibility" },
+      { commitEdit: "Spot Visibility" },
       { commitEdit: "Delete Spot" },
     ]);
+  });
+
+  it("shows no list while the photo has no spots", () => {
+    render(<HealPanel />);
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("says in the count's tooltip how many of the spots may be brush strokes", () => {
+    render(<HealPanel />);
+    expect(screen.getByText("0/32 spots").getAttribute("title")).toBe(
+      `At most ${MAX_SPOTS} spots, ${MAX_RBRUSH} of them brush strokes`,
+    );
+  });
+
+  it("resizes and feathers a selected brush stroke's dabs, laying more where a smaller brush leaves gaps", () => {
+    rig.showSource({ data: new Uint8ClampedArray(4 * 4 * 2), width: 4, height: 2 });
+    const dabs = [
+      { x: 0.4, y: 0.5, radius: 0.04, erase: false, feather: 0.5 },
+      { x: 0.405, y: 0.5, radius: 0.04, erase: false, feather: 0.5 },
+    ];
+    setParams({ retouch: [spot({ shape: "brush", radius: 0.04, dabs })] });
+    setHealTool({ selectedSpotId: "s1" });
+    const { container } = render(<HealPanel />);
+    const [size, feather] = rig.sliders(container);
+    act(() => size.onChange(1));
+    act(() => size.onCommit?.());
+    let made = params().retouch[0];
+    expect(made.radius).toBe(0.01);
+    expect(made.dabs?.every((d) => d.radius === 0.01)).toBe(true);
+    // 0.005 across on a photo twice as wide as tall is 0.01 of its height: more
+    // than half the new radius, so dabs go in every quarter of it.
+    const xs = made.dabs?.map((d) => d.x) ?? [];
+    expect(xs).toHaveLength(5);
+    xs.forEach((x, i) => expect(x).toBeCloseTo(0.4 + i * 0.00125, 9));
+    expect(made.dabs?.every((d) => d.y === 0.5 && d.feather === 0.5 && !d.erase)).toBe(true);
+    act(() => feather.onChange(20));
+    act(() => feather.onCommit?.());
+    made = params().retouch[0];
+    expect(made.feather).toBe(20);
+    expect(made.dabs?.every((d) => d.feather === 0.2)).toBe(true);
+    expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([{ commitEdit: "Spot Size" }, { commitEdit: "Spot Feather" }]);
   });
 });
 
@@ -304,6 +413,97 @@ describe("the canvas tool", () => {
     expect(healTool().selectedSpotId).toBe("s1");
   });
 
+  it("keeps the source of a spot moved by its outline inside the photo", () => {
+    setParams({ retouch: [spot()] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 200, clientY: 500 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 200, clientY: 500 });
+    // The spot moves the whole way; its source stops with its feathered edge on the photo's.
+    expect(params().retouch[0].dstX).toBeCloseTo(0.2);
+    expect(params().retouch[0].srcX).toBeCloseTo(0.075);
+  });
+
+  it("keeps a spot moved by its outline on the photo, where it can be grabbed again", () => {
+    setParams({ retouch: [spot()] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 2000 });
+    expect(params().retouch[0].dstY).toBeCloseTo(1);
+    expect(params().retouch[0].srcY).toBeCloseTo(0.9);
+    // Past the edge the pointer moves nothing; it picks the spot up again where it left it.
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 1400 });
+    expect(params().retouch[0].dstY).toBeCloseTo(1);
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 900 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 500, clientY: 900 });
+    expect(params().retouch[0].dstY).toBeCloseTo(0.9);
+    expect(params().retouch[0].srcY).toBeCloseTo(0.8);
+  });
+
+  it("keeps a brush stroke moved by its outline on the photo, its source's every dab inside it", () => {
+    const dabs = [0.1, 0.2, 0.3].map((x) => ({ x, y: 0.6, radius: 0.03, erase: false, feather: 0.5 }));
+    setParams({ retouch: [spot({ shape: "brush", dabs, dstX: 0.1, dstY: 0.6, srcX: 0.1, srcY: 0.4, radius: 0.03 })] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 200, clientY: 600 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: -500, clientY: 600 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: -500, clientY: 600 });
+    // The stroke's middle stops on the left edge...
+    expect(params().retouch[0].dabs?.map((d) => d.x)).toEqual([
+      expect.closeTo(-0.1),
+      expect.closeTo(0),
+      expect.closeTo(0.1),
+    ]);
+    // ...and its source's left dab a radius in from it.
+    expect(params().retouch[0].srcX).toBeCloseTo(0.03);
+  });
+
+  it("keeps a dragged circle source, feather and all, inside the photo", () => {
+    setParams({ retouch: [spot()] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 300, clientY: 400 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 1200, clientY: -300 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 1200, clientY: -300 });
+    // Radius 0.05 feathered 50% copies out to 0.075 from the centre.
+    expect(params().retouch[0].srcX).toBeCloseTo(0.925);
+    expect(params().retouch[0].srcY).toBeCloseTo(0.075);
+  });
+
+  it("keeps a dragged brush source's every dab inside the photo", () => {
+    const dabs = [0.1, 0.2, 0.3].map((x) => ({ x, y: 0.6, radius: 0.03, erase: false, feather: 0.5 }));
+    setParams({ retouch: [spot({ shape: "brush", dabs, dstX: 0.1, dstY: 0.6, srcX: 0.1, srcY: 0.4, radius: 0.03 })] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 200, clientY: 400 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: -500, clientY: 1500 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: -500, clientY: 1500 });
+    // The left end's dab sits a radius in from the left edge, the stroke a radius up from the bottom.
+    expect(params().retouch[0].srcX).toBeCloseTo(0.03);
+    expect(params().retouch[0].srcY).toBeCloseTo(0.97);
+  });
+
+  it("shows the move cursor over a spot or a source it would grab, the crosshair elsewhere", () => {
+    const dabs = [0.1, 0.2, 0.3].map((x) => ({ x, y: 0.8, radius: 0.03, erase: false, feather: 0.5 }));
+    setParams({
+      retouch: [
+        spot(),
+        spot({ id: "s2", shape: "brush", dabs, dstX: 0.1, dstY: 0.8, srcX: 0.1, srcY: 0.9, radius: 0.03 }),
+      ],
+    });
+    draw();
+    const hover = (x: number, y: number) => fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: x, clientY: y });
+    expect(canvas().style.cursor).toBe("crosshair");
+    hover(300, 400);
+    expect(canvas().style.cursor).toBe("move");
+    hover(700, 200);
+    expect(canvas().style.cursor).toBe("crosshair");
+    // Anywhere on a stroke's source shape, where a press would move that source.
+    hover(290, 905);
+    expect(canvas().style.cursor).toBe("move");
+    hover(500, 500);
+    expect(canvas().style.cursor).toBe("move");
+    fireEvent.pointerLeave(canvas());
+    expect(canvas().style.cursor).toBe("crosshair");
+  });
+
   it("caps a photo's spots", () => {
     setParams({ retouch: Array.from({ length: MAX_SPOTS }, (_, i) => spot({ id: `s${i}`, dstX: 0.9, dstY: 0.9, srcX: 0.9, srcY: 0.9 })) });
     draw();
@@ -320,6 +520,47 @@ describe("the canvas tool", () => {
     expect(HEAL_TOOL.onAction?.("brush.featherUp")).toBe(true);
     expect(HEAL_TOOL.onAction?.("brush.opacityDown")).toBe(true);
     expect(healTool()).toMatchObject({ feather: 55, opacity: 90 });
+  });
+
+  it("steps the selected spot from the brush shortcuts, as its sliders do, a step each", () => {
+    const dabs = [{ x: 0.5, y: 0.5, radius: 0.05, erase: false, feather: 0.5 }];
+    setParams({ retouch: [spot(), spot({ id: "b1", shape: "brush", dabs })] });
+    setHealTool({ selectedSpotId: "s1" });
+    const before = { ...healTool() };
+    expect(HEAL_TOOL.onAction?.("brush.larger")).toBe(true);
+    expect(rig.brushSteps.at(-1)).toEqual({ action: "brush.larger", brush: { size: 0.05, feather: 0.5, opacity: 0.8 } });
+    expect(HEAL_TOOL.onAction?.("brush.featherUp")).toBe(true);
+    expect(HEAL_TOOL.onAction?.("brush.opacityDown")).toBe(true);
+    expect(params().retouch[0]).toMatchObject({ radius: 0.06, feather: 55, opacity: 70 });
+    expect(healTool()).toMatchObject({ size: before.size, feather: before.feather, opacity: before.opacity });
+    expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([
+      { commitEdit: "Spot Size" },
+      { commitEdit: "Spot Feather" },
+      { commitEdit: "Spot Opacity" },
+    ]);
+    // A stroke's dabs take the new size and feather, as from its sliders.
+    setHealTool({ selectedSpotId: "b1" });
+    HEAL_TOOL.onAction?.("brush.larger");
+    HEAL_TOOL.onAction?.("brush.featherUp");
+    const stroke = params().retouch[1];
+    expect(stroke).toMatchObject({ radius: 0.06, feather: 55 });
+    expect(stroke.dabs?.every((d) => d.radius === 0.06 && d.feather === 0.55)).toBe(true);
+  });
+
+  it("takes Delete whenever the tool is held, so core never removes the photo, and deletes only a selected spot", () => {
+    setParams({ retouch: [spot(), spot({ id: "s2" })] });
+    // With no spot selected (after deleting one, say) the key does nothing.
+    expect(HEAL_TOOL.wants?.("mask.delete")).toBe(true);
+    expect(HEAL_TOOL.onAction?.("mask.delete")).toBe(true);
+    expect(params().retouch).toHaveLength(2);
+    expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([]);
+    setHealTool({ selectedSpotId: "s2" });
+    expect(HEAL_TOOL.wants?.("mask.delete")).toBe(true);
+    expect(params().retouch).toHaveLength(2);
+    expect(HEAL_TOOL.onAction?.("mask.delete")).toBe(true);
+    expect(params().retouch.map((s) => s.id)).toEqual(["s1"]);
+    expect(healTool().selectedSpotId).toBeNull();
+    expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([{ commitEdit: "Delete Spot" }]);
   });
 
   it("leaves the flow shortcuts, which it has no setting for, and other actions to core", () => {
@@ -339,10 +580,93 @@ describe("the canvas tool", () => {
     expect(rig.brushCursors().map((c) => c.at)).toEqual([{ x: 600, y: 500 }]);
   });
 
+  it("draws and paints nothing until the canvas has laid out", () => {
+    setParams({ retouch: [spot()] });
+    rig.setView({ rect: null });
+    draw();
+    expect(canvas().querySelector("[data-spot]")).toBeNull();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 200, clientY: 100 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 200, clientY: 100 });
+    expect(params().retouch.map((s) => s.id)).toEqual(["s1"]);
+    expect(rig.calls).toEqual([]);
+  });
+
+  it("maps the pointer through the overlay core hands over", () => {
+    rig.setView({ region: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 } });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 500, clientY: 500 });
+    expect(params().retouch[0]).toMatchObject({ dstX: 0.75, dstY: 0.75 });
+  });
+
   it("drops the selection on Escape", () => {
     setHealTool({ selectedSpotId: "s1" });
     HEAL_TOOL.onEscape?.();
     expect(healTool().selectedSpotId).toBeNull();
+  });
+
+  it("paints no brush stroke past the ones the stage draws, and says so", () => {
+    const dabs = [
+      { x: 0.9, y: 0.9, radius: 0.02, erase: false, feather: 0.5 },
+      { x: 0.91, y: 0.9, radius: 0.02, erase: false, feather: 0.5 },
+    ];
+    const strokes = Array.from({ length: MAX_RBRUSH }, (_, i) => spot({ id: `b${i}`, shape: "brush", dabs, dstX: 0.9, dstY: 0.9, srcX: 0.9, srcY: 0.9 }));
+    setParams({ retouch: strokes });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 300, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 400, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 500 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 500, clientY: 500 });
+    expect(params().retouch.map((s) => s.id)).toEqual(strokes.map((s) => s.id));
+    expect(rig.notices).toEqual([
+      { message: `Heal draws up to ${MAX_RBRUSH} brush strokes on a photo. Delete one to paint another.`, tone: "info" },
+    ]);
+    expect(rig.calls.filter((c) => "commitEdit" in c)).toEqual([]);
+    // A click still heals a round spot.
+    fireEvent.pointerDown(canvas(), { pointerId: 2, button: 0, clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(canvas(), { pointerId: 2, clientX: 300, clientY: 300 });
+    expect(params().retouch.at(-1)?.shape).toBe("circle");
+  });
+
+  it("keeps a clone's recolour, so switching it to Heal blends it", () => {
+    // Darker on the right: a source picked there is recoloured up.
+    const size = 64;
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) data.fill(i % size < 40 ? 150 : 100, i * 4, i * 4 + 3);
+    rig.showSource({ data, width: size, height: size });
+    setParams({ retouch: [spot({ mode: "clone", dstX: 0.3, srcX: 0.3, srcY: 0.2, recolorR: 0, recolorG: 0, recolorB: 0 })] });
+    draw();
+    // Drag the source ring across to the darker side.
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 300, clientY: 200 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 800, clientY: 200 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 800, clientY: 200 });
+    expect(params().retouch[0].recolorR).toBeGreaterThan(0.1);
+  });
+
+  it("recolours a dragged brush source from the stroke's own surroundings", () => {
+    // Rows above 0.3 are 100 for the source to land on. Below, the stroke's
+    // surroundings are 200, but 150 round the point the stroke started from.
+    const size = 100;
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        data.fill(y < 30 ? 100 : x < 20 ? 150 : 200, i, i + 3);
+        data[i + 3] = 255;
+      }
+    }
+    rig.showSource({ data, width: size, height: size });
+    const dabs = [0.1, 0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5].map((x) => ({ x, y: 0.6, radius: 0.03, erase: false, feather: 0.5 }));
+    setParams({ retouch: [spot({ shape: "brush", dabs, dstX: 0.1, dstY: 0.6, srcX: 0.1, srcY: 0.4, radius: 0.03, recolorR: 0, recolorG: 0, recolorB: 0 })] });
+    draw();
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 300, clientY: 400 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 300, clientY: 150 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 300, clientY: 150 });
+    const made = params().retouch[0];
+    expect(made.srcY).toBeCloseTo(0.15);
+    expect(made.recolorR).toBeGreaterThan(80 / 255);
+    expect(made.recolorR).toBeLessThan(100 / 255);
   });
 });
 
@@ -360,5 +684,137 @@ describe("the source search", () => {
     const [made] = params().retouch;
     expect(made).toMatchObject({ angle: 0, scale: 1, recolorR: 0, recolorG: 0, recolorB: 0 });
     expect(Math.hypot(made.srcX - 0.5, made.srcY - 0.5)).toBeGreaterThan(0.04);
+  });
+});
+
+describe("a new source", () => {
+  const canvas = () => document.querySelector("[data-heal-canvas]") as HTMLElement;
+  // Even grain, which fits a source about as well anywhere.
+  function grainSource(size = 128) {
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      let h = Math.imul(i, 374761393);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      data.fill(110 + (((h ^ (h >>> 16)) >>> 0) % 40), i * 4, i * 4 + 3);
+      data[i * 4 + 3] = 255;
+    }
+    rig.showSource({ data, width: size, height: size });
+  }
+  const press = () => act(() => rig.keybindings.find((k) => k.id === NEW_SOURCE_ACTION)!.handler());
+  const at = () => {
+    const s = params().retouch[0];
+    return { srcX: s.srcX, srcY: s.srcY };
+  };
+  const commits = () => rig.calls.filter((c) => "commitEdit" in c);
+  function healAt(clientX: number, clientY: number) {
+    render(<HealCanvas rect={RECT} />);
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX, clientY });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX, clientY });
+  }
+
+  it("is a Develop shortcut on /, which the person can rebind", () => {
+    expect(rig.keybindings).toEqual([
+      { id: NEW_SOURCE_ACTION, label: "New heal source", category: "Develop", defaultCombo: "/", handler: expect.any(Function) },
+    ]);
+  });
+
+  it("moves the selected spot to the next source, a step each press, and comes back round to the first", () => {
+    grainSource();
+    healAt(500, 500);
+    const first = at();
+    const seen = [first];
+    for (let i = 0; i < 12; i++) {
+      press();
+      const now = at();
+      if (now.srcX === first.srcX && now.srcY === first.srcY) break;
+      expect(seen).not.toContainEqual(now);
+      seen.push(now);
+    }
+    expect(at()).toEqual(first);
+    expect(seen.length).toBeGreaterThan(2);
+    expect(commits()).toEqual([{ commitEdit: "Retouch" }, ...seen.map(() => ({ commitEdit: "New Source" }))]);
+    // Each source is clear of the spot, unturned on grain, and recoloured.
+    for (const s of seen) expect(Math.hypot(s.srcX - 0.5, s.srcY - 0.5)).toBeGreaterThan(0.08);
+    expect(params().retouch[0]).toMatchObject({ dstX: 0.5, dstY: 0.5, radius: 0.08 });
+  });
+
+  it("steps on from wherever the source is, so an undone press is pressed again", () => {
+    grainSource();
+    healAt(500, 500);
+    press();
+    const once = params().retouch;
+    press();
+    const twice = at();
+    act(() => setParams({ retouch: once }));
+    press();
+    expect(at()).toEqual(twice);
+  });
+
+  it("goes to the first pick from a source dragged by hand", () => {
+    grainSource();
+    healAt(500, 500);
+    const first = at();
+    act(() => setParams({ retouch: [{ ...params().retouch[0], srcX: 0.15, srcY: 0.2 }] }));
+    press();
+    expect(at()).toEqual(first);
+  });
+
+  it("moves a brush stroke's source, leaving the stroke where it is", () => {
+    grainSource();
+    render(<HealCanvas rect={RECT} />);
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 300, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 400, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 500 });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 500, clientY: 500 });
+    const before = params().retouch[0];
+    press();
+    const after = params().retouch[0];
+    expect(after.dabs).toEqual(before.dabs);
+    expect({ x: after.srcX, y: after.srcY }).not.toEqual({ x: before.srcX, y: before.srcY });
+    expect(after).toMatchObject({ angle: 0, scale: 1 });
+  });
+
+  it("leaves the photo alone with no spot selected, or outside Develop", () => {
+    grainSource();
+    healAt(500, 500);
+    const first = at();
+    setHealTool({ selectedSpotId: null });
+    press();
+    expect(at()).toEqual(first);
+    setHealTool({ selectedSpotId: params().retouch[0].id });
+    rig.ui.setState({ activeModule: "library" });
+    press();
+    expect(at()).toEqual(first);
+    expect(commits()).toEqual([{ commitEdit: "Retouch" }]);
+  });
+
+  it("says so when no other source fits the spot", () => {
+    // A spot too big for any source to clear it on this frame.
+    rig.showSource({ data: new Uint8ClampedArray(64 * 64 * 4).fill(128), width: 64, height: 64 });
+    setParams({ retouch: [spot({ radius: 0.2 })] });
+    setHealTool({ selectedSpotId: "s1" });
+    press();
+    expect(at()).toEqual({ srcX: 0.3, srcY: 0.4 });
+    expect(rig.notices).toEqual([{ message: "No other source fits this spot.", tone: "info" }]);
+    expect(commits()).toEqual([]);
+  });
+
+  it("is a button on the selected spot, its shortcut in its tooltip", () => {
+    grainSource();
+    setParams({ retouch: [spot({ srcX: 0.15, srcY: 0.2 })] });
+    render(<HealPanel />);
+    expect(screen.queryByRole("button", { name: "New source" })).toBeNull();
+    act(() => setHealTool({ selectedSpotId: "s1" }));
+    const button = screen.getByRole("button", { name: "New source" });
+    expect(button.title).toBe("Try another source for this spot (/)");
+    fireEvent.click(button);
+    expect(at()).not.toEqual({ srcX: 0.15, srcY: 0.2 });
+    expect(commits()).toEqual([{ commitEdit: "New Source" }]);
+    rig.rebind(NEW_SOURCE_ACTION, "Shift+N");
+    act(() => setHealTool({ preview: false }));
+    expect(screen.getByRole("button", { name: "New source" }).title).toBe("Try another source for this spot (Shift+N)");
+    rig.rebind(NEW_SOURCE_ACTION, "");
+    act(() => setHealTool({ preview: false }));
+    expect(screen.getByRole("button", { name: "New source" }).title).toBe("Try another source for this spot");
   });
 });

@@ -8,8 +8,14 @@
 //
 // The source is chosen by what the surroundings look like rather than by raw
 // colour: edges that carry on across the seam, the same amount of detail, the
-// same arrangement of colour, and an interior free of a stray blemish of its
-// own. The search runs on the finest pyramid level where the spot's seam band
+// same arrangement of colour, the same fine detail (what the level searched
+// is too coarse to show: water's ripples against smooth sky, a crowd against
+// the water it stands by), and an interior free of a stray blemish of its
+// own. Band pixels the blemish itself reaches into are left out of those
+// comparisons, so its rim draws no look-alike to copy. Each frame height a
+// source lies past the shortest clearing move costs as much as a poor seam, so
+// a far look-alike has to fit clearly better than what lies near the spot.
+// The search runs on the finest pyramid level where the spot's seam band
 // is at most 12 px wide (3 px at the least) and a move of at most 96 px clears
 // the spot of itself, so a large or long spot can push it coarser
 // (heal-region's pickLevel). It runs in two passes: a coarse grid of plain
@@ -24,20 +30,56 @@
 
 import { HealPyramid, featureCrop, orientation } from "./heal-pyramid";
 import type { FeatureCrop } from "./heal-pyramid";
-import { pickLevel, rasterizeRegion, regionBandWidth, regionEscape, runsMeet } from "./heal-region";
-import type { Bounds, HealRegion, RegionRaster } from "./heal-region";
+import { pickLevel, rasterizeRegion, regionBandWidth, regionEscape, runsMeet, runsShared } from "./heal-region";
+import type { HealRegion, RegionRaster } from "./heal-region";
+import type { BrushDab } from "./safelight";
 
 let img: Uint8ClampedArray | null = null;
 let iw = 0;
 let ih = 0;
+// The search reads the levelled copy; recolour offsets are measured on the
+// pixels as core hands them over, since the stage adds them to those.
 let pyramid: HealPyramid | null = null;
+let rawPyramid: HealPyramid | null = null;
 
 /** The image searched: the open photo's source pixels (api.develop.sourcePixels). */
 export function setHealSourceImage(data: Uint8ClampedArray, w: number, h: number) {
   img = data;
   iw = w;
   ih = h;
-  pyramid = w > 0 && h > 0 ? new HealPyramid(data, w, h) : null;
+  const some = w > 0 && h > 0;
+  pyramid = some ? new HealPyramid(levelled(data), w, h) : null;
+  rawPyramid = some ? new HealPyramid(data, w, h) : null;
+}
+
+// The pixels with their levels spread evenly over 0..255: one curve for all
+// three channels, from their joint histogram. Core hands over a RAW's source
+// before its exposure and tone curve, dim with its shadows crushed into a few
+// levels, where water's ripples read as flat as the sky. Any global curve
+// levels to the same copy, so the search answers as it would on the developed
+// photo.
+function levelled(data: Uint8ClampedArray): Uint8ClampedArray {
+  const count = new Float64Array(256);
+  for (let i = 0; i < data.length; i += 4) {
+    count[data[i]]++;
+    count[data[i + 1]]++;
+    count[data[i + 2]]++;
+  }
+  const total = (data.length / 4) * 3;
+  const curve = new Uint8ClampedArray(256);
+  let below = 0;
+  for (let v = 0; v < 256; v++) {
+    curve[v] = Math.round((255 * (below + count[v] / 2)) / total);
+    below += count[v];
+  }
+  const out = new Uint8ClampedArray(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    out[i] = curve[data[i]];
+    out[i + 1] = curve[data[i + 1]];
+    out[i + 2] = curve[data[i + 2]];
+    out[i + 3] = 255;
+  }
+  return out;
 }
 
 // Bilinear sample in UV space, clamped to the frame. Returns 0..255 RGB. Bilinear
@@ -102,6 +144,47 @@ export function healColorOffset(
   return { r: clamp(dR - sR), g: clamp(dG - sG), b: clamp(dB - sB) };
 }
 
+// Dabs of a long stroke whose rings are read; evenly spread along it.
+const STROKE_RING_DABS = 16;
+
+/** healColorOffset for a brush stroke copied from `(offX, offY)` away: rings
+ *  round its dabs, leaving out ring points the stroke itself covers. */
+export function strokeColorOffset(
+  dabs: readonly BrushDab[],
+  offX: number,
+  offY: number,
+  aspect: number,
+): { r: number; g: number; b: number } {
+  const paint = dabs.filter((d) => !d.erase);
+  if (!img || iw === 0 || ih === 0 || paint.length === 0) return { r: 0, g: 0, b: 0 };
+  const RING = 12;
+  const covered = (x: number, y: number) => paint.some((d) => Math.hypot((x - d.x) * aspect, y - d.y) < d.radius);
+  const step = Math.max(1, Math.ceil(paint.length / STROKE_RING_DABS));
+  let n = 0;
+  let dR = 0, dG = 0, dB = 0, sR = 0, sG = 0, sB = 0;
+  for (let i = 0; i < paint.length; i += step) {
+    const d = paint[i];
+    const ringR = Math.max(d.radius * 1.4, 0.01);
+    for (let k = 0; k < RING; k++) {
+      const a = (k / RING) * Math.PI * 2;
+      const x = d.x + (Math.cos(a) * ringR) / aspect;
+      const y = d.y + Math.sin(a) * ringR;
+      if (covered(x, y)) continue;
+      const [dr, dg, db] = sample(x, y);
+      const [sr, sg, sb] = sample(x + offX, y + offY);
+      dR += dr; dG += dg; dB += db;
+      sR += sr; sG += sg; sB += sb;
+      n++;
+    }
+  }
+  if (n === 0) return { r: 0, g: 0, b: 0 };
+  const clamp = (v: number) => Math.max(-0.5, Math.min(0.5, v / n / 255));
+  return { r: clamp(dR - sR), g: clamp(dG - sG), b: clamp(dB - sB) };
+}
+
+/** The searched image's width over its height, or null before core hands one over. */
+export const sourceAspect = (): number | null => (iw > 0 && ih > 0 ? iw / ih : null);
+
 // ---- Source search --------------------------------------------------------
 
 // Cost weights; every term is dimensionless and the tests pin what they add
@@ -111,15 +194,27 @@ const W_TEXTURE = 0.5;
 const W_LAYOUT = 1;
 const W_INTERIOR = 1;
 const W_DISTANCE = 0.005;
+// Per frame height a source lies past the region's escape. Content changes
+// across a photo, so of sources that fit about as well the nearest is the one
+// least likely to bring in something the spot's surroundings lack.
+const W_FAR = 2;
+// Fine detail, per band point and per finer level (HealPyramid.detail).
+const W_FINE = 2;
 // Heal recolours the patch, so its mean colour matters little; clone copies it
 // verbatim.
 const W_MEAN = { heal: 0.02, clone: 1.5 } as const;
 // Squared luma gradient (0..255 per pixel) below which a surface reads as flat.
 const NOISE2 = 9;
+
 // Detail levels within this ratio read as the same texture. A spot's own
 // interior is often a little busier or calmer than its band (on a stripe's
 // slope, say), so a finer grading would pull the source off the structure.
 const TEXTURE_TOLERANCE = 1.5;
+// Fine detail within this ratio, band point for band point, reads as the same
+// surface (one point varies more than a mean, so it is given more room than
+// TEXTURE_TOLERANCE). A source's interior may be TEXTURE_TOLERANCE busier than
+// the busier of the two bands.
+const FINE_TOLERANCE = Math.log(2);
 // Floor on the band's sector spread (squared 0..255), so flat surroundings
 // don't magnify noise into layout differences.
 const LAYOUT_FLOOR = 25;
@@ -130,8 +225,31 @@ const MEAN_SCALE = 32;
 const OUTLIER_K = 2.5;
 const OUTLIER_FLOOR = 12;
 const OUTLIER_GAIN = 4;
-// An interior this many times busier than its own band holds a feature.
+// An interior this many times busier than its own band holds a feature, when
+// the band's edges carry on into the source's (an edge through the spot is
+// denser inside it than around it). Where they don't, the interior's detail is
+// the source's own, and the allowance narrows toward TEXTURE_TOLERANCE.
 const BUSY_RATIO = 4;
+// An interior more than this many times busier than the destination's band
+// brings in what the spot's surroundings lack (a bird into calm water), however
+// busy the source's own band is around it.
+const DEST_BUSY_RATIO = 1.5;
+// Edge correlation at or below this is chance (water's ripples line up with a
+// bird's outline about this well), so it earns no allowance for a busy interior.
+const EDGE_CHANCE = 0.2;
+// The blemish's fringe: a colour at least FRINGE_RATIO times as common inside
+// the spot as in its band, and at most FRINGE_SHARE of the band, is the
+// blemish's own. Band points within FRINGE_REACH level pixels of it (as far as
+// the smoothing and central difference carry its edge into the gradients) are
+// left out of the match, unless that leaves under FRINGE_KEEP of the band.
+const FRINGE_RATIO = 2;
+const FRINGE_SHARE = 0.3;
+const FRINGE_REACH = 2;
+const FRINGE_KEEP = 0.4;
+// Colour bins for the fringe, in opponent levels: L, then A and B.
+const BIN_L = 16;
+const BIN_AB = 32;
+const BINS = 16;
 // Angular sectors around the anchor for the colour layout.
 const SECTORS = 8;
 // The search window: the region's escape plus this many band widths.
@@ -143,6 +261,11 @@ const COARSE_BAND_POINTS = 64;
 const COARSE_INTERIOR_POINTS = 32;
 // Coarse candidates refined, kept at least a band width apart.
 const KEEP = 16;
+// Further sources (findHealSources) are told apart from each other by what
+// they paste: two that share more than this much of the blemish's pixels are
+// the same source. Each wanted costs at most this many climbs.
+const MAX_SHARED = 0.25;
+const CLIMBS_PER_SOURCE = 3;
 // Steps one climb may take: a seed starts within a coarse stride or so of its
 // optimum, so this only stops a long drift down a gentle slope eating the budget.
 const MAX_CLIMB = 32;
@@ -155,6 +278,9 @@ const SCALES = [0.85, 0.92, 1.09, 1.18];
 // tuned in these steps (degrees).
 const MIN_COHERENCE = 0.3;
 const FINE_STEPS_DEG = [5, 2.5];
+// A photo has an up: a copy turned further than this lays its light, its
+// horizon and whatever stands in it on their side.
+const MAX_TURN = Math.PI / 4;
 // A turn must cost at most this fraction of the plain copy, and a scale this
 // fraction of the unscaled placement it starts from.
 const ADOPT = 0.85;
@@ -181,29 +307,58 @@ interface Scored extends Placement {
 interface Search {
   rr: RegionRaster;
   crop: FeatureCrop;
+  raw: FeatureCrop; // the same pixels as core's, unlevelled
   w: number; // level size
   h: number;
   window: number; // farthest offset tried, level pixels
+  escapePx: number; // the region's escape, level pixels
   meanWeight: number;
   rotatable: boolean; // circles turn and scale; brush strokes only shift
   destTheta: number; // the destination band's edge direction (mod π)
   destCoherence: number;
-  dest: Float32Array; // per band point: L, A, B, gx, gy at the destination
+  dest: Float32Array; // per band point: L, A, B, gx, gy, then unlevelled L, A, B, at the destination
   sector: Uint8Array; // per band point: its sector around the anchor
+  bandWeight: Float32Array; // rr.bandWeight, 0 on the blemish's fringe
+  fine: Float32Array[]; // HealPyramid.detail at the level searched
+  destFine: Float32Array; // per band point: each fine map at the destination
 }
 
 // Scratch for the hot loops (single-threaded and never re-entered).
-const feat = new Float64Array(5);
+const feat = new Float64Array(8);
 const at = new Float64Array(2);
 const secW = new Float64Array(SECTORS);
 const secD = new Float64Array(SECTORS * 3);
 const secC = new Float64Array(SECTORS * 3);
-// The last costed placement's band means: destination L, A, B, then source.
+// The last costed placement's band means: destination L, A, B, then source;
+// levelled, and as core's pixels hold them.
 const bandMeans = new Float64Array(6);
+const rawMeans = new Float64Array(6);
+// Per fine map: the band's mean at the destination and the source, and the
+// source interior's.
+let fineDest = new Float64Array(0);
+let fineSource = new Float64Array(0);
+let fineInterior = new Float64Array(0);
 
-// The five features at (x, y) into `feat`: straight reads on whole pixels,
-// bilinear between them.
-function readFeatures(c: FeatureCrop, x: number, y: number, whole: boolean) {
+// Map `m` of a `w` × `h` level at (x, y): straight on whole pixels, bilinear
+// between them, clamped to the frame.
+function readMap(m: Float32Array, w: number, h: number, x: number, y: number, whole: boolean): number {
+  if (whole) return m[y * w + x];
+  const fx = Math.min(w - 1, Math.max(0, x));
+  const fy = Math.min(h - 1, Math.max(0, y));
+  const x0 = Math.floor(fx);
+  const y0 = Math.floor(fy);
+  const x1 = Math.min(w - 1, x0 + 1);
+  const y1 = Math.min(h - 1, y0 + 1);
+  const tx = fx - x0;
+  const top = m[y0 * w + x0] + (m[y0 * w + x1] - m[y0 * w + x0]) * tx;
+  const bottom = m[y1 * w + x0] + (m[y1 * w + x1] - m[y1 * w + x0]) * tx;
+  return top + (bottom - top) * (fy - y0);
+}
+
+// The five features at (x, y) into `feat`, and with `raw` (a crop of the same
+// bounds) its colour into feat[5..7]: straight reads on whole pixels, bilinear
+// between them.
+function readFeatures(c: FeatureCrop, x: number, y: number, whole: boolean, raw?: FeatureCrop) {
   if (whole) {
     const i = (y - c.y0) * c.w + (x - c.x0);
     feat[0] = c.L[i];
@@ -211,6 +366,11 @@ function readFeatures(c: FeatureCrop, x: number, y: number, whole: boolean) {
     feat[2] = c.B[i];
     feat[3] = c.gx[i];
     feat[4] = c.gy[i];
+    if (raw) {
+      feat[5] = raw.L[i];
+      feat[6] = raw.A[i];
+      feat[7] = raw.B[i];
+    }
     return;
   }
   const fx = Math.min(c.w - 1, Math.max(0, x - c.x0));
@@ -235,6 +395,11 @@ function readFeatures(c: FeatureCrop, x: number, y: number, whole: boolean) {
   feat[2] = mix(c.B);
   feat[3] = mix(c.gx);
   feat[4] = mix(c.gy);
+  if (raw) {
+    feat[5] = mix(raw.L);
+    feat[6] = mix(raw.A);
+    feat[7] = mix(raw.B);
+  }
 }
 
 // Where the patch fetches destination pixel (x, y) from, into `at`: the
@@ -307,6 +472,16 @@ function detailExcess(e: number, ref: number, ratio: number): number {
   return Math.max(0, Math.log((e + NOISE2) / (ref + NOISE2)) - Math.log(ratio));
 }
 
+/** How much busier a source's interior is than it should be, in log units:
+ *  against its own band (`cE`) and the destination's (`dE`), each allowing
+ *  more where the band's edges carry on across the seam (`ncc`). Squared
+ *  gradients, as placementCost measures them. */
+export function interiorBusy(iE: number, cE: number, dE: number, ncc: number): number {
+  const carriesOn = Math.max(0, (ncc - EDGE_CHANCE) / (1 - EDGE_CHANCE));
+  const edgeAllowance = (BUSY_RATIO / TEXTURE_TOLERANCE) ** carriesOn;
+  return detailExcess(iE, cE, TEXTURE_TOLERANCE * edgeAllowance) + detailExcess(iE, dE, DEST_BUSY_RATIO * edgeAllowance);
+}
+
 // What copying from `p` costs: Infinity when the source leaves the frame or
 // would copy the blemish. Scores every `bandStep`th band point and
 // `interiorStep`th interior point, and leaves the band means in `bandMeans`.
@@ -329,15 +504,34 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
   let dot = 0;
   let cSquare = 0;
   let dL = 0, dA = 0, dB = 0, cL = 0, cA = 0, cB = 0;
+  let rdL = 0, rdA = 0, rdB = 0, rcL = 0, rcA = 0, rcB = 0;
+  const scales = s.fine.length;
+  if (fineDest.length < scales) {
+    fineDest = new Float64Array(scales);
+    fineSource = new Float64Array(scales);
+    fineInterior = new Float64Array(scales);
+  }
+  fineDest.fill(0);
+  fineSource.fill(0);
+  fineInterior.fill(0);
+  let fineApart = 0;
   const nBand = rr.band.length / 2;
   for (let k = 0; k < nBand; k += bandStep) {
+    const wt = s.bandWeight[k];
+    if (wt === 0) continue;
     sourceOf(rr, p, cos, sin, rr.band[2 * k], rr.band[2 * k + 1]);
     const qx = at[0];
     const qy = at[1];
     if (lenient && (qx < 0 || qy < 0 || qx > lastX || qy > lastY)) continue;
-    readFeatures(crop, qx, qy, whole);
-    const wt = rr.bandWeight[k];
-    const o = 5 * k;
+    readFeatures(crop, qx, qy, whole, s.raw);
+    for (let j = 0; j < scales; j++) {
+      const d = s.destFine[k * scales + j];
+      const c = readMap(s.fine[j], s.w, s.h, qx, qy, whole);
+      fineDest[j] += wt * d;
+      fineSource[j] += wt * c;
+      fineApart += wt * Math.max(0, Math.abs(c - d) - FINE_TOLERANCE);
+    }
+    const o = 8 * k;
     const DL = s.dest[o], DA = s.dest[o + 1], DB = s.dest[o + 2], Dgx = s.dest[o + 3], Dgy = s.dest[o + 4];
     const L = feat[0], A = feat[1], B = feat[2];
     // The source gradient as it lands: turned with the patch, steeper when shrunk.
@@ -350,6 +544,12 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
     cL += wt * L;
     cA += wt * A;
     cB += wt * B;
+    rdL += wt * s.dest[o + 5];
+    rdA += wt * s.dest[o + 6];
+    rdB += wt * s.dest[o + 7];
+    rcL += wt * feat[5];
+    rcA += wt * feat[6];
+    rcB += wt * feat[7];
     cSquare += wt * (L * L + A * A + B * B);
     dEnergy += wt * (Dgx * Dgx + Dgy * Dgy);
     cEnergy += wt * (gx * gx + gy * gy);
@@ -370,6 +570,12 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
   bandMeans[3] = cL / sw;
   bandMeans[4] = cA / sw;
   bandMeans[5] = cB / sw;
+  rawMeans[0] = rdL / sw;
+  rawMeans[1] = rdA / sw;
+  rawMeans[2] = rdB / sw;
+  rawMeans[3] = rcL / sw;
+  rawMeans[4] = rcA / sw;
+  rawMeans[5] = rcB / sw;
   const dE = dEnergy / sw;
   const cE = cEnergy / sw;
 
@@ -395,9 +601,10 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
   }
   const layout = mismatch / sectorWeight / (spread / sectorWeight + LAYOUT_FLOOR);
 
-  const mL = bandMeans[0] - bandMeans[3];
-  const mA = bandMeans[1] - bandMeans[4];
-  const mB = bandMeans[2] - bandMeans[5];
+  // On core's pixels: what a clone copies, and what a heal's recolour makes up.
+  const mL = rawMeans[0] - rawMeans[3];
+  const mA = rawMeans[1] - rawMeans[4];
+  const mB = rawMeans[2] - rawMeans[5];
   const mean = Math.sqrt(mL * mL + mA * mA + mB * mB) / MEAN_SCALE;
 
   // Interior: what would replace the blemish, judged against its own band, so
@@ -414,6 +621,7 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
   for (let k = 0; k < nInterior; k += interiorStep) {
     sourceOf(rr, p, cos, sin, rr.interior[2 * k], rr.interior[2 * k + 1]);
     readFeatures(crop, at[0], at[1], whole);
+    for (let j = 0; j < scales; j++) fineInterior[j] += readMap(s.fine[j], s.w, s.h, at[0], at[1], whole);
     iEnergy += (feat[3] * feat[3] + feat[4] * feat[4]) * inv * inv;
     const eL = feat[0] - bandMeans[3];
     const eA = feat[1] - bandMeans[4];
@@ -431,8 +639,22 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
     Math.max(detailExcess(cE, dE, TEXTURE_TOLERANCE), detailExcess(dE, cE, TEXTURE_TOLERANCE)) +
     detailExcess(dE, iE, TEXTURE_TOLERANCE);
   const outliers = scored > 0 ? (OUTLIER_GAIN * excess) / scored : 0;
-  const busy = detailExcess(iE, cE, BUSY_RATIO);
-  const distance = Math.hypot(p.tx, p.ty) / rr.bandPx;
+  const busy = interiorBusy(iE, cE, dE, ncc);
+  // Fine detail: the source's band against the destination's, point for point,
+  // and an interior finer-grained than either band (a crowd into water).
+  let fine = 0;
+  if (scales > 0) {
+    let foreign = 0;
+    for (let j = 0; j < scales; j++) {
+      const band = Math.max(fineDest[j], fineSource[j]) / sw;
+      const inside = scored > 0 ? fineInterior[j] / scored : band;
+      foreign += Math.max(0, inside - band - Math.log(TEXTURE_TOLERANCE));
+    }
+    fine = (fineApart / sw + foreign) / scales;
+  }
+  const moved = Math.hypot(p.tx, p.ty);
+  const distance = moved / rr.bandPx;
+  const far = Math.max(0, moved - s.escapePx) / s.h;
 
   return (
     W_EDGE * edge +
@@ -440,44 +662,124 @@ function placementCost(s: Search, p: Placement, bandStep: number, interiorStep: 
     W_LAYOUT * layout +
     s.meanWeight * mean +
     W_INTERIOR * (outliers + busy) +
-    W_DISTANCE * distance
+    W_DISTANCE * distance +
+    W_FAR * far +
+    W_FINE * fine
   );
+}
+
+const colourBin = (L: number, A: number, B: number) => {
+  const bin = (v: number, width: number) => Math.min(BINS - 1, Math.max(0, Math.floor(v / width)));
+  return (bin(L, BIN_L) * BINS + bin(A + 256, BIN_AB)) * BINS + bin(B + 256, BIN_AB);
+};
+
+// A bin's share with its 26 neighbours', so a colour near a bin edge counts
+// whole.
+function nearShare(share: Float64Array, i: number): number {
+  const l = Math.floor(i / (BINS * BINS));
+  const a = Math.floor(i / BINS) % BINS;
+  const b = i % BINS;
+  let sum = 0;
+  for (let dl = -1; dl <= 1; dl++) {
+    for (let da = -1; da <= 1; da++) {
+      for (let db = -1; db <= 1; db++) {
+        const L = l + dl, A = a + da, B = b + db;
+        if (L >= 0 && A >= 0 && B >= 0 && L < BINS && A < BINS && B < BINS) sum += share[(L * BINS + A) * BINS + B];
+      }
+    }
+  }
+  return sum;
+}
+
+// rr.bandWeight with the blemish's fringe left out (FRINGE_RATIO). A spot drawn
+// a little small leaves the rim of what it covers (a rock's edge, a bird's
+// tail) in its band, and matching that would look for another such object to
+// copy over the spot.
+function fringeWeights(rr: RegionRaster, crop: FeatureCrop, dest: Float32Array): Float32Array {
+  const n = rr.band.length / 2;
+  const ni = rr.interior.length / 2;
+  const inside = new Float64Array(BINS * BINS * BINS);
+  const around = new Float64Array(BINS * BINS * BINS);
+  for (let k = 0; k < ni; k++) {
+    readFeatures(crop, rr.interior[2 * k], rr.interior[2 * k + 1], true);
+    inside[colourBin(feat[0], feat[1], feat[2])] += 1 / ni;
+  }
+  let total = 0;
+  for (let k = 0; k < n; k++) total += rr.bandWeight[k];
+  for (let k = 0; k < n; k++) around[colourBin(dest[8 * k], dest[8 * k + 1], dest[8 * k + 2])] += rr.bandWeight[k] / total;
+  const fringe = new Uint8Array(inside.length);
+  for (let i = 0; i < inside.length; i++) {
+    const within = nearShare(inside, i);
+    if (within === 0) continue;
+    const share = nearShare(around, i);
+    if (share <= FRINGE_SHARE && within >= FRINGE_RATIO * share) fringe[i] = 1;
+  }
+  const onFringe = (x: number, y: number) => {
+    const cx = x - crop.x0;
+    const cy = y - crop.y0;
+    if (cx < 0 || cy < 0 || cx >= crop.w || cy >= crop.h) return false;
+    const o = cy * crop.w + cx;
+    return fringe[colourBin(crop.L[o], crop.A[o], crop.B[o])] === 1;
+  };
+  const out = Float32Array.from(rr.bandWeight);
+  let kept = total;
+  for (let k = 0; k < n; k++) {
+    const bx = rr.band[2 * k];
+    const by = rr.band[2 * k + 1];
+    let near = false;
+    for (let dy = -FRINGE_REACH; dy <= FRINGE_REACH && !near; dy++) {
+      for (let dx = -FRINGE_REACH; dx <= FRINGE_REACH && !near; dx++) near = onFringe(bx + dx, by + dy);
+    }
+    if (near) {
+      kept -= out[k];
+      out[k] = 0;
+    }
+  }
+  return kept < FRINGE_KEEP * total ? rr.bandWeight : out;
 }
 
 function buildSearch(
   rr: RegionRaster,
   crop: FeatureCrop,
+  raw: FeatureCrop,
   w: number,
   h: number,
   window: number,
+  escapePx: number,
   mode: Mode,
   rotatable: boolean,
+  fine: Float32Array[],
 ): Search {
   const n = rr.band.length / 2;
-  const dest = new Float32Array(5 * n);
+  const dest = new Float32Array(8 * n);
+  const destFine = new Float32Array(n * fine.length);
   const sector = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     const bx = rr.band[2 * k];
     const by = rr.band[2 * k + 1];
-    readFeatures(crop, bx, by, true);
-    dest.set(feat, 5 * k);
+    readFeatures(crop, bx, by, true, raw);
+    dest.set(feat, 8 * k);
+    for (let j = 0; j < fine.length; j++) destFine[k * fine.length + j] = fine[j][by * w + bx];
     const turn = (Math.atan2(by - rr.ay, bx - rr.ax) + Math.PI) / (2 * Math.PI);
     sector[k] = Math.min(SECTORS - 1, Math.floor(turn * SECTORS));
   }
-  const edge = bandOrientation(rr, crop, w, h, 0, 0, false);
+  const bandWeight = fringeWeights(rr, crop, dest);
+  const edge = bandOrientation(rr, crop, bandWeight, w, h, 0, 0, false);
   return {
     rr,
     crop,
+    raw,
     w,
     h,
     window,
-    // applyRetouch's brush branch (the uRetouchCount loop) copies verbatim, with
-    // no tint or membrane, so a brush heals at the source's own brightness and
-    // is matched as a clone is. Follow that branch once brush heals recolour.
-    meanWeight: rotatable ? W_MEAN[mode] : W_MEAN.clone,
+    escapePx,
+    meanWeight: W_MEAN[mode],
     rotatable,
     dest,
     sector,
+    bandWeight,
+    fine,
+    destFine,
     destTheta: edge.theta,
     destCoherence: edge.coherence,
   };
@@ -514,6 +816,7 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 function bandOrientation(
   rr: RegionRaster,
   crop: FeatureCrop,
+  weights: Float32Array,
   w: number,
   h: number,
   tx: number,
@@ -528,7 +831,7 @@ function bandOrientation(
     const qy = rr.band[2 * k + 1] + ty;
     if (lenient && (qx < 0 || qy < 0 || qx > w - 1 || qy > h - 1)) continue;
     readFeatures(crop, qx, qy, true);
-    const wt = rr.bandWeight[k];
+    const wt = weights[k];
     jxx += wt * feat[3] * feat[3];
     jxy += wt * feat[3] * feat[4];
     jyy += wt * feat[4] * feat[4];
@@ -539,22 +842,19 @@ function bandOrientation(
 // Turn a circle's plain optimum so the source's edge lies along the
 // destination's. Kept only when it costs at most ADOPT of the plain copy.
 function turnSource(s: Search, plain: Scored, lenient: boolean): Scored {
-  const src = bandOrientation(s.rr, s.crop, s.w, s.h, plain.tx, plain.ty, lenient);
+  const src = bandOrientation(s.rr, s.crop, s.bandWeight, s.w, s.h, plain.tx, plain.ty, lenient);
   if (s.destCoherence < MIN_COHERENCE || src.coherence < MIN_COHERENCE) return plain;
   // Either polarity, since an edge direction is only known mod π: the edge
   // term tells dark-over-light from its flip, so climb just the cheaper one
   // (both when neither is usable as it stands, off the frame or over the
-  // blemish).
+  // blemish). A polarity past MAX_TURN is never tried.
   const turn = s.destTheta - src.theta;
-  const polarities: Placement[] = [turn, turn + Math.PI].map((a) => ({
-    tx: plain.tx,
-    ty: plain.ty,
-    angle: wrapAngle(a),
-    scale: 1,
-  }));
+  const polarities: Placement[] = [turn, turn + Math.PI]
+    .map((a) => ({ tx: plain.tx, ty: plain.ty, angle: wrapAngle(a), scale: 1 }))
+    .filter((p) => Math.abs(p.angle) <= MAX_TURN);
+  if (polarities.length === 0) return plain;
   const costs = polarities.map((p) => placementCost(s, p, 1, 1, lenient));
-  const tries =
-    costs[0] === Infinity && costs[1] === Infinity ? polarities : [polarities[costs[0] <= costs[1] ? 0 : 1]];
+  const tries = costs.every((c) => c === Infinity) ? polarities : [polarities[costs.indexOf(Math.min(...costs))]];
   // Climb before comparing: the turned copy's best spot is not under the plain optimum.
   let best = tries.map((p) => climb(s, p, lenient)).reduce((a, b) => (b.cost < a.cost ? b : a));
   // Fine steps about the better polarity, whether or not it beats the plain copy yet.
@@ -562,7 +862,7 @@ function turnSource(s: Search, plain: Scored, lenient: boolean): Scored {
     const around = best.angle;
     for (const d of [-step, step]) {
       const angle = wrapAngle(around + (d * Math.PI) / 180);
-      best = better(best, s, { tx: best.tx, ty: best.ty, angle, scale: 1 }, lenient);
+      if (Math.abs(angle) <= MAX_TURN) best = better(best, s, { tx: best.tx, ty: best.ty, angle, scale: 1 }, lenient);
     }
   }
   best = climb(s, best, lenient);
@@ -600,8 +900,8 @@ function transform(s: Search, plain: Scored, lenient: boolean): Scored {
   return scaleSource(s, turnSource(s, plain, lenient), lenient);
 }
 
-// A coarse grid of plain copies over the window, then refine the best few.
-function searchPlacements(s: Search, lenient: boolean): Scored | null {
+// A coarse grid of plain copies over the window, cheapest first.
+function coarseGrid(s: Search, lenient: boolean): Scored[] {
   const { rr, window } = s;
   const stride = Math.max(1, Math.round(rr.bandPx / 3), Math.ceil((2 * window) / COARSE_STEPS));
   const bandStep = Math.max(1, Math.floor(rr.band.length / 2 / COARSE_BAND_POINTS));
@@ -616,7 +916,12 @@ function searchPlacements(s: Search, lenient: boolean): Scored | null {
       if (cost < Infinity) found.push({ ...p, cost });
     }
   }
-  found.sort((a, b) => a.cost - b.cost);
+  return found.sort((a, b) => a.cost - b.cost);
+}
+
+// Refine the best few of the coarse grid and keep the cheapest.
+function bestPlacement(s: Search, found: Scored[], lenient: boolean): Scored | null {
+  const { rr } = s;
   const seeds: Scored[] = [];
   for (const f of found) {
     if (seeds.every((q) => Math.hypot(q.tx - f.tx, q.ty - f.ty) >= rr.bandPx)) seeds.push(f);
@@ -636,81 +941,96 @@ function searchPlacements(s: Search, lenient: boolean): Scored | null {
   return best;
 }
 
+// Whether two placements paste different parts of the photo (MAX_SHARED).
+function apart(rr: RegionRaster, a: Placement, b: Placement): boolean {
+  const area = runsShared(rr.interiorRuns, rr.interiorRuns, 0, 0);
+  const shared = runsShared(rr.interiorRuns, rr.interiorRuns, Math.round(b.tx - a.tx), Math.round(b.ty - a.ty));
+  return shared <= MAX_SHARED * area;
+}
+
+// `first`, then up to `count` − 1 more placements apart from it and from each
+// other, cheapest first: grid cells in cost order are refined as
+// bestPlacement refines its seeds, skipping any that pastes what an earlier one does.
+function furtherPlacements(s: Search, found: Scored[], first: Scored, count: number, lenient: boolean): Scored[] {
+  const kept: Scored[] = [first];
+  let climbs = 0;
+  for (const f of found) {
+    if (kept.length >= count || climbs >= CLIMBS_PER_SOURCE * count) break;
+    if (!kept.every((k) => apart(s.rr, k, f))) continue;
+    climbs++;
+    const plain = climb(s, f, lenient);
+    const r = s.rotatable ? transform(s, plain, lenient) : plain;
+    if (kept.every((k) => apart(s.rr, k, r))) kept.push(r);
+  }
+  return [first, ...kept.slice(1).sort((a, b) => a.cost - b.cost)];
+}
+
 // Inverse of the opponent transform in heal-pyramid.
 function opponentToRgb(L: number, A: number, B: number): [number, number, number] {
   return [L + B / 3 + A / 2, L - (2 * B) / 3, L + B / 3 - A / 2];
 }
 
-// Offsets from the anchor bounding the region's copied pixels and band as if
-// the frame didn't clip them: a circle's copied disc, or each paint dab, grown
-// by one band width. It starts from the raster's own (clipped) bounds and only
-// grows them, and that union matters: the band is measured out from the
-// blemish, so on the pixel grid, or past a blemish an erase cut back, it can
-// reach beyond a dab grown by one band width.
-function unclippedBounds(region: HealRegion, raster: RegionRaster, w: number, h: number): Bounds {
-  const b: Bounds = { ...raster.bounds };
-  const add = (x: number, y: number, reach: number) => {
-    const dx = x * w - 0.5 - raster.ax;
-    const dy = y * h - 0.5 - raster.ay;
-    b.minDx = Math.min(b.minDx, dx - reach);
-    b.maxDx = Math.max(b.maxDx, dx + reach);
-    b.minDy = Math.min(b.minDy, dy - reach);
-    b.maxDy = Math.max(b.maxDy, dy + reach);
+// A placement as the source it names, recoloured by its band means.
+function healSourceOf(s: Search, p: Scored, lenient: boolean): HealSource {
+  placementCost(s, p, 1, 1, lenient); // leaves the band means in rawMeans
+  const dst = opponentToRgb(rawMeans[0], rawMeans[1], rawMeans[2]);
+  const src = opponentToRgb(rawMeans[3], rawMeans[4], rawMeans[5]);
+  const shift = (c: number) => Math.max(-0.5, Math.min(0.5, (dst[c] - src[c]) / 255));
+  return {
+    x: (s.rr.ax + p.tx + 0.5) / s.w,
+    y: (s.rr.ay + p.ty + 0.5) / s.h,
+    angle: p.angle,
+    scale: p.scale,
+    r: shift(0),
+    g: shift(1),
+    b: shift(2),
   };
-  if (region.kind === "circle") {
-    add(region.x, region.y, region.radius * h * (1 + region.feather) + raster.bandPx);
-  } else {
-    for (const d of region.dabs) if (!d.erase) add(d.x, d.y, d.radius * h + raster.bandPx);
-  }
-  return b;
 }
 
 // The source for a spot, or null when nothing in reach fits (the caller then
 // falls back to a plain offset).
 export function findHealSource(region: HealRegion, mode: Mode): HealSource | null {
-  if (!pyramid) return null;
+  return findHealSources(region, mode, 1)[0] ?? null;
+}
+
+/** Up to `count` sources for a spot, findHealSource's first, then others that
+ *  paste different parts of the photo, the better fits first: what a "new
+ *  source" steps through. Empty when nothing in reach fits. */
+export function findHealSources(region: HealRegion, mode: Mode, count: number): HealSource[] {
+  if (!pyramid || !rawPyramid) return [];
   const escape = regionEscape(region, pyramid.widths[0] / pyramid.heights[0]);
   const level = pickLevel(regionBandWidth(region), escape, pyramid.heights);
   const w = pyramid.widths[level];
   const h = pyramid.heights[level];
-  const raster = rasterizeRegion(region, w, h);
-  if (!raster) return null;
-  // The frame rule judges the spot's whole copied disc and band, not just its
-  // in-frame pixels, so a source can't hug the edge a clipped spot runs off.
-  const rr: RegionRaster = { ...raster, bounds: unclippedBounds(region, raster, w, h) };
+  // Only the region's pixels in the frame: the rest is never drawn, so a spot
+  // running off the top can take its source from beside it.
+  const rr = rasterizeRegion(region, w, h);
+  if (!rr) return [];
   const window = escape * h + WINDOW_BANDS * rr.bandPx;
   // Every source pixel lies within the window of the region's own, turned and
   // scaled about the anchor for a circle. Two pixels of slack all round, since
   // readFeatures quietly clamps a read past the crop to its edge.
   const grow = region.kind === "circle" ? rr.reach / SCALES[0] : 0;
   const b = rr.bounds;
-  const crop = featureCrop(
-    pyramid.pixels(level),
-    rr.ax + Math.min(b.minDx, -grow) - window - 2,
-    rr.ay + Math.min(b.minDy, -grow) - window - 2,
-    rr.ax + Math.max(b.maxDx, grow) + window + 2,
-    rr.ay + Math.max(b.maxDy, grow) + window + 2,
-  );
-  const s = buildSearch(rr, crop, w, h, window, mode, region.kind === "circle");
+  const cropOf = (p: HealPyramid) =>
+    featureCrop(
+      p.pixels(level),
+      rr.ax + Math.min(b.minDx, -grow) - window - 2,
+      rr.ay + Math.min(b.minDy, -grow) - window - 2,
+      rr.ax + Math.max(b.maxDx, grow) + window + 2,
+      rr.ay + Math.max(b.maxDy, grow) + window + 2,
+    );
+  const s = buildSearch(rr, cropOf(pyramid), cropOf(rawPyramid), w, h, window, escape * h, mode, region.kind === "circle", pyramid.detail(level));
   let lenient = false;
-  let best = searchPlacements(s, lenient);
+  let found = coarseGrid(s, lenient);
+  let best = bestPlacement(s, found, lenient);
   if (!best) {
     // Too big for any source to fit with its band: let the band run off the frame.
     lenient = true;
-    best = searchPlacements(s, lenient);
+    found = coarseGrid(s, lenient);
+    best = bestPlacement(s, found, lenient);
   }
-  if (!best) return null;
-  placementCost(s, best, 1, 1, lenient); // leaves the band means in bandMeans
-  const dst = opponentToRgb(bandMeans[0], bandMeans[1], bandMeans[2]);
-  const src = opponentToRgb(bandMeans[3], bandMeans[4], bandMeans[5]);
-  const shift = (c: number) => Math.max(-0.5, Math.min(0.5, (dst[c] - src[c]) / 255));
-  return {
-    x: (rr.ax + best.tx + 0.5) / w,
-    y: (rr.ay + best.ty + 0.5) / h,
-    angle: best.angle,
-    scale: best.scale,
-    r: shift(0),
-    g: shift(1),
-    b: shift(2),
-  };
+  if (!best) return [];
+  const placements = count > 1 ? furtherPlacements(s, found, best, count, lenient) : [best];
+  return placements.map((p) => healSourceOf(s, p, lenient));
 }

@@ -90,6 +90,33 @@ export function spotRegion(s: RetouchSpot): HealRegion {
 
 const paintDabs = (dabs: BrushDab[]) => dabs.filter((d) => !d.erase);
 
+// `v` moved the least it takes for [v + lo, v + hi] to lie in [0, 1], or
+// centred when the span is wider than that.
+const fitSpan = (v: number, lo: number, hi: number) =>
+  hi - lo >= 1 ? (1 - lo - hi) / 2 : Math.min(1 - hi, Math.max(-lo, v));
+
+/** Source anchor `(srcX, srcY)` for spot `s`, moved the least it takes for
+ *  every pixel the spot copies, an unturned and unscaled copy, to come from
+ *  inside the photo: past its edge the stage would stretch the edge pixels.
+ *  `aspect` is the photo's width over its height. */
+export function sourceInFrame(s: RetouchSpot, srcX: number, srcY: number, aspect: number): { x: number; y: number } {
+  const region = spotRegion(s);
+  if (region.kind === "circle") {
+    const r = region.radius * (1 + region.feather);
+    return { x: fitSpan(srcX, -r / aspect, r / aspect), y: fitSpan(srcY, -r, r) };
+  }
+  const paint = paintDabs(region.dabs);
+  if (paint.length === 0) return { x: srcX, y: srcY };
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const d of paint) {
+    minX = Math.min(minX, d.x - s.dstX - d.radius / aspect);
+    maxX = Math.max(maxX, d.x - s.dstX + d.radius / aspect);
+    minY = Math.min(minY, d.y - s.dstY - d.radius);
+    maxY = Math.max(maxY, d.y - s.dstY + d.radius);
+  }
+  return { x: fitSpan(srcX, minX, maxX), y: fitSpan(srcY, minY, maxY) };
+}
+
 // The point rotation and scale act about, and that a found source is reported
 // for: the circle's centre, or the mean of a stroke's paint dabs (of all its
 // dabs when it has no paint, so the overlay's fallback offset stays finite).
@@ -367,6 +394,27 @@ export function runsMeet(a: RowRuns, b: RowRuns, tx: number, ty: number): boolea
     }
   }
   return false;
+}
+
+// How many of `a`'s pixels, moved by the whole pixels (tx, ty), land on `b`'s.
+export function runsShared(a: RowRuns, b: RowRuns, tx: number, ty: number): number {
+  const first = Math.max(a.y0, b.y0 - ty);
+  const end = Math.min(a.y0 + a.h, b.y0 + b.h - ty);
+  let shared = 0;
+  for (let y = first; y < end; y++) {
+    let i = a.start[y - a.y0];
+    const iEnd = a.start[y - a.y0 + 1];
+    let j = b.start[y + ty - b.y0];
+    const jEnd = b.start[y + ty - b.y0 + 1];
+    while (i < iEnd && j < jEnd) {
+      const lo = Math.max(a.xs[i] + tx, b.xs[j]);
+      const hi = Math.min(a.xs[i + 1] + tx, b.xs[j + 1]);
+      if (hi >= lo) shared += hi - lo + 1;
+      if (a.xs[i + 1] + tx < b.xs[j + 1]) i += 2;
+      else j += 2;
+    }
+  }
+  return shared;
 }
 
 const emptyBounds = (): Bounds => ({ minDx: Infinity, maxDx: -Infinity, minDy: Infinity, maxDy: -Infinity });

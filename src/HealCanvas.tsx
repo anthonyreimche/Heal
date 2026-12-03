@@ -7,15 +7,16 @@
 // panel's Heal button is on. A click or drag paints a spot; letting go picks
 // its source from the whole painted region. A spot's outline moves it, its
 // source's outline resamples it. Spots live in source UV and are drawn through
-// the photo's transform onto the region the canvas shows.
+// core's overlay mapping onto the region the canvas shows.
 
 import type { ComponentType, PointerEvent as ReactPointerEvent } from "react";
 import { React, api } from "./rt";
-import type { BrushDab, CanvasTool, CropRect, OverlayRect, RetouchSpot } from "./safelight";
-import { buildForwardTransform, buildInverseTransform, mat3Apply, type Mat3 } from "./transform";
-import { findHealSource, healColorOffset } from "./heal-source";
-import { regionAnchor, spotRegion } from "./heal-region";
-import { addSpot, healTool, setHealTool, updateSpot, useHealTool, type HealTool } from "./state";
+import type { BrushDab, CanvasTool, OverlayRect, RetouchSpot } from "./safelight";
+import { findHealSource, healColorOffset, strokeColorOffset } from "./heal-source";
+import { regionAnchor, sourceInFrame, spotRegion } from "./heal-region";
+import { placeSource } from "./new-source";
+import { MAX_RBRUSH } from "./stages";
+import { addSpot, healTool, removeSpot, selectedSpot, setHealTool, setSpotSetting, updateSpot, useHealTool } from "./state";
 
 type Rect = OverlayRect;
 
@@ -23,6 +24,7 @@ let idSeq = 0;
 const genId = (p: string) => `${p}-${Date.now().toString(36)}-${idSeq++}`;
 
 type Point = { x: number; y: number };
+type ScreenMap = (u: number, v: number) => Point;
 
 // Trace the outer boundary of a union of circles as a single SVG path, so a
 // brush stroke shows one outline instead of one ring per dab. Marching squares
@@ -96,13 +98,6 @@ export function unionOutlinePath(
   return parts;
 }
 
-function projectToScreen(rect: Rect, crop: CropRect, forward: Mat3, sx: number, sy: number) {
-  const t = mat3Apply(forward, sx, sy);
-  const ox = (t.x - crop.x) / crop.width;
-  const oy = (t.y - crop.y) / crop.height;
-  return { x: rect.x + ox * rect.w, y: rect.y + oy * rect.h };
-}
-
 /** A disc as drawn on screen: centre, semi-axes in px, turn in degrees. */
 interface ScreenDisc {
   x: number;
@@ -116,7 +111,7 @@ interface ScreenDisc {
 // screen. The transform scales each axis on its own (Aspect, Perspective), so a
 // disc that heals round in the photo can be an ellipse on screen: its axes are
 // the singular values of the map the disc's two radii go through.
-function discOnScreen(toScreen: (sx: number, sy: number) => Point, sx: number, sy: number, r: number, imageAspect: number): ScreenDisc {
+function discOnScreen(toScreen: ScreenMap, sx: number, sy: number, r: number, imageAspect: number): ScreenDisc {
   const c = toScreen(sx, sy);
   const ex = toScreen(sx + r / imageAspect, sy);
   const ey = toScreen(sx, sy + r);
@@ -136,14 +131,9 @@ const ellipseAt = (x: number, y: number, rx: number, ry: number, angle: number) 
 });
 
 // Traced brush outlines, keyed by spot: the store replaces a spot object on
-// every edit, and `sig` holds the view numbers, because the canvas hands over
-// a new rect on each of its renders.
-const outlineCache = new WeakMap<RetouchSpot, { sig: string; path: string }>();
-
-function viewSignature(rect: Rect, crop: CropRect, forward: Mat3): string {
-  const { x, y, w, h } = rect;
-  return [x, y, w, h, crop.x, crop.y, crop.width, crop.height, ...forward].join(",");
-}
+// every edit, and core hands over a new toScreen whenever the view or the
+// photo's geometry changes, so the map it was traced through is the view.
+const outlineCache = new WeakMap<RetouchSpot, { map: ScreenMap; path: string }>();
 
 const HIT = 13; // px handle hit radius (generous grips)
 
@@ -183,6 +173,15 @@ function pointerStore() {
 
 type PointerStore = ReturnType<typeof pointerStore>;
 
+/** Whether the photo already holds as many brush strokes, besides spot `id`,
+ *  as the stage draws. */
+function strokesFull(id: string): boolean {
+  const strokes = api.stores.useDevelopStore
+    .getState()
+    .params.retouch.filter((s) => s.id !== id && s.shape === "brush" && s.dabs && s.dabs.length > 0);
+  return strokes.length >= MAX_RBRUSH;
+}
+
 /** The official brush ring under the pointer, hidden while a drag is on, and
  *  at the centre while a Size or Feather slider is dragged. */
 function BrushRings({ pointer }: { pointer: PointerStore }) {
@@ -198,43 +197,31 @@ function BrushRings({ pointer }: { pointer: PointerStore }) {
 }
 
 /** The tool held while the Heal button is on. */
-export function HealCanvas({ rect }: { rect: Rect }) {
+export function HealCanvas(_props: { rect: Rect }) {
   const useDevelopStore = api.stores.useDevelopStore;
   const spots = useDevelopStore((s) => s.params.retouch);
-  const straighten = useDevelopStore((s) => s.params.straighten);
-  const transform = useDevelopStore((s) => s.params.transform);
-  const editCrop = useDevelopStore((s) => s.params.crop);
-  const { region, imageAspect } = api.develop.useDevelopOverlay();
+  const { toScreen, toImage, imageAspect } = api.develop.useDevelopOverlay();
   const tool = useHealTool();
   const [pointer] = React.useState(pointerStore);
   const dragRef = React.useRef<DragState | null>(null);
+  // Over a spot or a source a press would grab, which then shows the move cursor.
+  const [overGrip, setOverGrip] = React.useState(false);
 
-  const crop = region ?? editCrop;
-  const forward = React.useMemo(
-    () => buildForwardTransform(straighten, transform, imageAspect),
-    [straighten, transform, imageAspect],
-  );
-  const inv = React.useMemo(
-    () => buildInverseTransform(straighten, transform, imageAspect),
-    [straighten, transform, imageAspect],
-  );
-  const toSource = (px: number, py: number) => {
-    const ox = (px - rect.x) / rect.w;
-    const oy = (py - rect.y) / rect.h;
-    return mat3Apply(inv, crop.x + ox * crop.width, crop.y + oy * crop.height);
-  };
-  const toScreen = (sx: number, sy: number) => projectToScreen(rect, crop, forward, sx, sy);
   const frameXY = (e: ReactPointerEvent) => api.develop.framePoint(e.currentTarget, e.clientX, e.clientY);
   const params = () => useDevelopStore.getState().params;
 
-  function hitSpot(px: number, py: number): { kind: "spot-dst" | "spot-src"; id: string } | null {
-    const p = toSource(px, py);
+  function hitSpot(px: number, py: number, toImage: ScreenMap): { kind: "spot-dst" | "spot-src"; id: string } | null {
+    const p = toImage(px, py);
+    // HIT screen px as photo distance, the longer way where the geometry
+    // stretches it. Measured once, since a hover tests every dab of every spot.
+    const across = toImage(px + HIT, py);
+    const down = toImage(px, py + HIT);
+    const grip = Math.max(
+      Math.hypot((across.x - p.x) * imageAspect, across.y - p.y),
+      Math.hypot((down.x - p.x) * imageAspect, down.y - p.y),
+    );
     // On the disc as the transform draws it, or near its centre for a tiny one.
-    const grabs = (sx: number, sy: number, r: number) => {
-      if (Math.hypot((p.x - sx) * imageAspect, p.y - sy) <= r) return true;
-      const c = toScreen(sx, sy);
-      return Math.hypot(px - c.x, py - c.y) <= HIT;
-    };
+    const grabs = (sx: number, sy: number, r: number) => Math.hypot((p.x - sx) * imageAspect, p.y - sy) <= Math.max(r, grip);
     for (let i = spots.length - 1; i >= 0; i--) {
       const s = spots[i];
       // Source: a brush source can be grabbed anywhere on its (offset) shape;
@@ -255,12 +242,12 @@ export function HealCanvas({ rect }: { rect: Rect }) {
   }
 
   const onPointerDown = (e: ReactPointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !toScreen || !toImage) return;
     const { x: px, y: py } = frameXY(e);
     e.currentTarget.setPointerCapture(e.pointerId);
-    const down = toSource(px, py);
+    const down = toImage(px, py);
     pointer.set({ dragging: true });
-    const hit = hitSpot(px, py);
+    const hit = hitSpot(px, py, toImage);
     if (hit) {
       setHealTool({ selectedSpotId: hit.id });
       dragRef.current = { kind: hit.kind, id: hit.id, downSrc: down };
@@ -299,14 +286,26 @@ export function HealCanvas({ rect }: { rect: Rect }) {
     const { x: px, y: py } = frameXY(e);
     pointer.set({ at: { x: px, y: py } });
     const d = dragRef.current;
-    if (!d) return;
-    const cur = toSource(px, py);
+    if (!d) {
+      setOverGrip(!!toScreen && !!toImage && hitSpot(px, py, toImage) !== null);
+      return;
+    }
+    if (!toImage) return;
+    const cur = toImage(px, py);
     switch (d.kind) {
       case "paint": {
         const t = healTool();
         const last = d.lastDab ?? d.downSrc;
         const dist = Math.hypot((cur.x - last.x) * imageAspect, cur.y - last.y);
         if (dist >= t.size * 0.25 && d.dabs) {
+          // Its second dab makes the spot a stroke, which the stage may have no room to draw.
+          if (d.dabs.length === 1 && strokesFull(d.id)) {
+            dragRef.current = null;
+            pointer.set({ dragging: false });
+            removeSpot(d.id);
+            api.ui.notify({ message: `Heal draws up to ${MAX_RBRUSH} brush strokes on a photo. Delete one to paint another.`, tone: "info" });
+            break;
+          }
           d.dabs.push({ x: cur.x, y: cur.y, radius: t.size, erase: false, feather: t.feather / 100 });
           updateSpot(d.id, { dabs: [...d.dabs] });
           d.lastDab = cur;
@@ -316,33 +315,35 @@ export function HealCanvas({ rect }: { rect: Rect }) {
       case "spot-dst": {
         const s = params().retouch.find((sp) => sp.id === d.id);
         if (s) {
-          const dx = cur.x - d.downSrc.x;
-          const dy = cur.y - d.downSrc.y;
+          // The spot's anchor stays on the photo, where it can be grabbed
+          // again, and its source inside it, as a dragged source ring's does.
+          const anchor = regionAnchor(spotRegion(s));
+          const dx = Math.min(1 - anchor.x, Math.max(-anchor.x, cur.x - d.downSrc.x));
+          const dy = Math.min(1 - anchor.y, Math.max(-anchor.y, cur.y - d.downSrc.y));
+          const src = sourceInFrame(s, s.srcX + dx, s.srcY + dy, imageAspect);
           const patch: Partial<RetouchSpot> = {
             dstX: s.dstX + dx,
             dstY: s.dstY + dy,
-            srcX: s.srcX + dx,
-            srcY: s.srcY + dy,
+            srcX: src.x,
+            srcY: src.y,
           };
           if (s.dabs) patch.dabs = s.dabs.map((db) => ({ ...db, x: db.x + dx, y: db.y + dy }));
           updateSpot(d.id, patch);
-          d.downSrc = cur;
+          d.downSrc = { x: d.downSrc.x + dx, y: d.downSrc.y + dy };
         }
         break;
       }
       case "spot-src": {
         const s = params().retouch.find((sp) => sp.id === d.id);
         if (s) {
-          const dx = cur.x - d.downSrc.x, dy = cur.y - d.downSrc.y;
-          const srcX = s.srcX + dx, srcY = s.srcY + dy;
-          const patch: Partial<RetouchSpot> = { srcX, srcY, angle: 0, scale: 1 };
-          if (s.mode !== "clone") {
-            const off = healColorOffset(s.dstX, s.dstY, srcX, srcY, s.radius, imageAspect);
-            patch.recolorR = off.r;
-            patch.recolorG = off.g;
-            patch.recolorB = off.b;
-          }
-          updateSpot(d.id, patch);
+          const at = sourceInFrame(s, s.srcX + cur.x - d.downSrc.x, s.srcY + cur.y - d.downSrc.y, imageAspect);
+          const srcX = at.x, srcY = at.y;
+          // Kept for a clone too, which the stage draws without it, so Heal blends at once.
+          const off =
+            s.shape === "brush" && s.dabs
+              ? strokeColorOffset(s.dabs, srcX - s.dstX, srcY - s.dstY, imageAspect)
+              : healColorOffset(s.dstX, s.dstY, srcX, srcY, s.radius, imageAspect);
+          updateSpot(d.id, { srcX, srcY, angle: 0, scale: 1, recolorR: off.r, recolorG: off.g, recolorB: off.b });
           d.downSrc = cur;
         }
         break;
@@ -353,23 +354,14 @@ export function HealCanvas({ rect }: { rect: Rect }) {
   // Choose the source for a freshly painted spot from its whole painted region
   // rather than the first click. Heal and clone both search; clone weighs
   // matching colour more, since it copies verbatim. Either can be dragged
-  // afterwards.
+  // afterwards. The recolour is kept for a clone too, for a switch to Heal.
   function chooseSource(id: string) {
     const s = params().retouch.find((sp) => sp.id === id);
     if (!s) return;
     const region = spotRegion(s);
-    const patch: Partial<RetouchSpot> = {};
     const auto = findHealSource(region, s.mode);
     if (auto) {
-      // The search answers for the region's anchor; the spot keeps its own.
-      const anchor = regionAnchor(region);
-      patch.srcX = s.dstX + (auto.x - anchor.x);
-      patch.srcY = s.dstY + (auto.y - anchor.y);
-      patch.angle = auto.angle; patch.scale = auto.scale;
-      if (s.mode !== "clone") {
-        patch.recolorR = auto.r; patch.recolorG = auto.g; patch.recolorB = auto.b;
-      }
-      updateSpot(id, patch);
+      updateSpot(id, placeSource(s, auto));
       return;
     }
     // No usable candidate: offset clear of the painted region.
@@ -380,9 +372,8 @@ export function HealCanvas({ rect }: { rect: Rect }) {
       for (const d of region.dabs) rad = Math.max(rad, Math.hypot((d.x - c.x) * imageAspect, d.y - c.y) + d.radius);
     }
     const off = Math.max(0.04, rad * 2.2);
-    patch.srcX = s.dstX - off / imageAspect;
-    patch.srcY = s.dstY - off;
-    updateSpot(id, patch);
+    const at = sourceInFrame(s, s.dstX - off / imageAspect, s.dstY - off, imageAspect);
+    updateSpot(id, { srcX: at.x, srcY: at.y });
   }
 
   const onPointerUp = () => {
@@ -403,16 +394,21 @@ export function HealCanvas({ rect }: { rect: Rect }) {
   return (
     <div
       data-heal-canvas=""
-      style={{ position: "absolute", inset: 0, cursor: api.cursors.resolve("crosshair"), touchAction: "none" }}
+      style={{ position: "absolute", inset: 0, cursor: api.cursors.resolve(overGrip ? "crop-move" : "crosshair"), touchAction: "none" }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      onPointerLeave={() => pointer.set({ at: null })}
+      onPointerLeave={() => {
+        pointer.set({ at: null });
+        setOverGrip(false);
+      }}
     >
-      <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-        <Outlines spots={spots} selectedSpotId={tool.selectedSpotId} rect={rect} crop={crop} forward={forward} imageAspect={imageAspect} />
-      </svg>
+      {toScreen && (
+        <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
+          <Outlines spots={spots} selectedSpotId={tool.selectedSpotId} toScreen={toScreen} imageAspect={imageAspect} />
+        </svg>
+      )}
       <BrushRings pointer={pointer} />
     </div>
   );
@@ -421,25 +417,21 @@ export function HealCanvas({ rect }: { rect: Rect }) {
 interface SpotOutlinesProps {
   spots: RetouchSpot[];
   selectedSpotId: string | null;
-  rect: Rect;
-  crop: CropRect;
-  forward: Mat3;
+  toScreen: ScreenMap;
   imageAspect: number;
 }
 
-function SpotOutlines({ spots, selectedSpotId, rect, crop, forward, imageAspect }: SpotOutlinesProps) {
-  const toScreen = (sx: number, sy: number) => projectToScreen(rect, crop, forward, sx, sy);
-  const sig = viewSignature(rect, crop, forward);
+function SpotOutlines({ spots, selectedSpotId, toScreen, imageAspect }: SpotOutlinesProps) {
   // Traced where the dabs are round, the photo scaled to image-height units,
-  // then drawn through the transform, so the outline is the region it heals.
+  // then drawn through the overlay mapping, so the outline is the region it heals.
   const brushOutline = (s: RetouchSpot, dabs: BrushDab[]) => {
     const cached = outlineCache.get(s);
-    if (cached?.sig === sig) return cached.path;
+    if (cached?.map === toScreen) return cached.path;
     const circles = dabs.map((db) => ({ x: db.x * imageAspect, y: db.y, r: db.radius }));
     const first = discOnScreen(toScreen, dabs[0].x, dabs[0].y, dabs[0].radius, imageAspect);
     const pxPerUnit = Math.max(first.rx, first.ry) / dabs[0].radius;
     const path = unionOutlinePath(circles, 4 / pxPerUnit, (x, y) => toScreen(x / imageAspect, y));
-    outlineCache.set(s, { sig, path });
+    outlineCache.set(s, { map: toScreen, path });
     return path;
   };
 
@@ -484,27 +476,52 @@ let MemoOutlines: ComponentType<SpotOutlinesProps> | null = null;
 // Made on first use, with the React the host injects.
 const memoOutlines = () => (MemoOutlines ??= React.memo(SpotOutlines));
 
-// Whether the tool takes the brush shortcut `action`; with `run`, take it.
-// Feather and opacity are kept in percent, as a spot holds them; there is no
-// flow.
+const STEP_LABELS = { size: "Spot Size", feather: "Spot Feather", opacity: "Spot Opacity" } as const;
+
+// Whether the tool takes the brush shortcut `action`; with `run`, take it, on
+// what the panel shows: the selected spot (one step each) or new spots'
+// settings. Feather and opacity are kept in percent, as a spot holds them;
+// there is no flow.
 function brushAction(action: string, run: boolean): boolean {
+  const spot = selectedSpot();
   const t = healTool();
-  const step = api.develop.brush.step(action, { size: t.size, feather: t.feather / 100, opacity: t.opacity / 100 });
+  const now = spot
+    ? { size: spot.radius, feather: spot.feather / 100, opacity: spot.opacity / 100 }
+    : { size: t.size, feather: t.feather / 100, opacity: t.opacity / 100 };
+  const step = api.develop.brush.step(action, now);
   if (!step || step.key === "flow") return false;
   if (run) {
-    const patch: Partial<HealTool> = {};
-    patch[step.key] = step.key === "size" ? step.value : Math.round(step.value * 100);
-    setHealTool(patch);
+    setSpotSetting(step.key, step.key === "size" ? step.value : step.value * 100);
+    if (spot) void api.stores.useDevelopStore.getState().commitEdit(STEP_LABELS[step.key]);
   }
   return true;
 }
 
+// Core's Delete-key action for the held tool's selected part. Claimed whenever
+// the tool is held, as the armed mask tools do: left to core, Delete with no
+// spot selected (just after deleting one, say) would offer to remove the photo.
+const DELETE_ACTION = "mask.delete";
+
+function deleteAction(run: boolean): boolean {
+  const spot = selectedSpot();
+  if (run && spot) {
+    removeSpot(spot.id);
+    void api.stores.useDevelopStore.getState().commitEdit("Delete Spot");
+  }
+  return true;
+}
+
+const toolAction = (action: string, run: boolean): boolean =>
+  action === DELETE_ACTION ? deleteAction(run) : brushAction(action, run);
+
 /** The tool held while the Heal button is on. The official brush shortcuts set
- *  the size, feather and opacity new spots take; Escape drops the selection. */
+ *  the size, feather and opacity of the selected spot, or of new spots with
+ *  none selected; Delete removes the selected spot, and does nothing with
+ *  none; Escape drops the selection. */
 export const HEAL_TOOL: CanvasTool = {
   overlay: HealCanvas,
   zoomable: true,
   onEscape: () => setHealTool({ selectedSpotId: null }),
-  onAction: (action) => brushAction(action, true),
-  wants: (action) => brushAction(action, false),
+  onAction: (action) => toolAction(action, true),
+  wants: (action) => toolAction(action, false),
 };

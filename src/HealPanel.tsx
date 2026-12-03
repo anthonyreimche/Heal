@@ -9,8 +9,9 @@
 
 import { React, api } from "./rt";
 import { HEAL_TOOL } from "./HealCanvas";
-import { removeSpot, setHealTool, updateSpot, useHealTool } from "./state";
-import { MAX_SPOTS } from "./stages";
+import { NEW_SOURCE_ACTION, newSource } from "./new-source";
+import { removeSpot, setHealTool, setSpotSetting, updateSpot, useHealTool } from "./state";
+import { MAX_RBRUSH, MAX_SPOTS } from "./stages";
 import { cls } from "./styles";
 
 const MODES = [
@@ -20,7 +21,7 @@ const MODES = [
 
 export function HealPanel() {
   const { Panel, Slider } = api.components;
-  const { Button, SegmentedControl } = api.ui;
+  const { Button, List, ListRow, Section, SegmentedControl, Stack } = api.ui;
   const useDevelopStore = api.stores.useDevelopStore;
   const spots = useDevelopStore((s) => s.params.retouch);
   const commitEdit = useDevelopStore((s) => s.commitEdit);
@@ -36,18 +37,13 @@ export function HealPanel() {
 
   const onSize = (v: number) => {
     setHealTool({ preview: true });
-    if (selected) updateSpot(selected.id, { radius: v / 100 });
-    else setHealTool({ size: v / 100 });
+    setSpotSetting("size", v / 100);
   };
   const onFeather = (v: number) => {
     setHealTool({ preview: true });
-    if (selected) updateSpot(selected.id, { feather: v });
-    else setHealTool({ feather: v });
+    setSpotSetting("feather", v);
   };
-  const onOpacity = (v: number) => {
-    if (selected) updateSpot(selected.id, { opacity: v });
-    else setHealTool({ opacity: v });
-  };
+  const onOpacity = (v: number) => setSpotSetting("opacity", v);
   const onMode = (m: "heal" | "clone") => {
     if (selected) {
       updateSpot(selected.id, { mode: m });
@@ -61,12 +57,12 @@ export function HealPanel() {
     if (selected) void commitEdit(label);
   };
 
+  const newSourceKey = api.keybindings.getBinding(NEW_SOURCE_ACTION);
+
   const toggleVisibility = (id: string, visible: boolean) => {
     updateSpot(id, { visible: !visible });
     void commitEdit("Spot Visibility");
   };
-
-  const on = (yes: boolean) => (yes ? ` ${cls.on}` : "");
 
   return (
     <Panel title="Heal" defaultOpen>
@@ -87,95 +83,97 @@ export function HealPanel() {
           >
             {active ? "Done" : "Heal"}
           </Button>
-          <span className={cls.count}>{`${spots.length}/${MAX_SPOTS} spots`}</span>
+          <span className={cls.count} title={`At most ${MAX_SPOTS} spots, ${MAX_RBRUSH} of them brush strokes`}>
+            {`${spots.length}/${MAX_SPOTS} spots`}
+          </span>
         </div>
 
         <div className={cls.defaults}>
-          <div className={cls.caption}>{selected ? "Editing spot" : "New spot defaults"}</div>
-          <SegmentedControl
-            size="sm"
-            value={modeVal}
-            onChange={(m) => {
-              const picked = MODES.find((o) => o.value === m);
-              if (picked) onMode(picked.value);
-            }}
-            options={[...MODES]}
-          />
-          <Slider
-            label="Size"
-            value={sizeVal}
-            min={1}
-            max={50}
-            step={1}
-            defaultValue={Math.round(brush.size * 100)}
-            onChange={onSize}
-            onCommit={endPreview("Spot Size")}
-          />
-          <Slider
-            label="Feather"
-            value={featherVal}
-            min={0}
-            max={100}
-            step={1}
-            defaultValue={Math.round(brush.feather * 100)}
-            onChange={onFeather}
-            onCommit={endPreview("Spot Feather")}
-          />
-          <Slider
-            label="Opacity"
-            value={opacityVal}
-            min={0}
-            max={100}
-            step={1}
-            defaultValue={Math.round(brush.opacity * 100)}
-            onChange={onOpacity}
-            onCommit={() => {
-              if (selected) void commitEdit("Spot Opacity");
-            }}
-          />
+          <Section
+            title={selected ? "Editing spot" : "New spot defaults"}
+            right={
+              selected && (
+                <Button
+                  size="sm"
+                  title={`Try another source for this spot${newSourceKey ? ` (${newSourceKey})` : ""}`}
+                  onClick={newSource}
+                >
+                  New source
+                </Button>
+              )
+            }
+          >
+            <Stack gap={2}>
+              <SegmentedControl
+                size="sm"
+                value={modeVal}
+                onChange={(m) => {
+                  const picked = MODES.find((o) => o.value === m);
+                  if (picked) onMode(picked.value);
+                }}
+                options={[...MODES]}
+              />
+              <Slider
+                label="Size"
+                value={sizeVal}
+                min={1}
+                max={50}
+                step={1}
+                defaultValue={Math.round(brush.size * 100)}
+                onChange={onSize}
+                onCommit={endPreview("Spot Size")}
+              />
+              <Slider
+                label="Feather"
+                value={featherVal}
+                min={0}
+                max={100}
+                step={1}
+                defaultValue={Math.round(brush.feather * 100)}
+                onChange={onFeather}
+                onCommit={endPreview("Spot Feather")}
+              />
+              <Slider
+                label="Opacity"
+                value={opacityVal}
+                min={0}
+                max={100}
+                step={1}
+                defaultValue={Math.round(brush.opacity * 100)}
+                onChange={onOpacity}
+                onCommit={() => {
+                  if (selected) void commitEdit("Spot Opacity");
+                }}
+              />
+            </Stack>
+          </Section>
         </div>
 
         {spots.length > 0 && (
-          <div className={cls.list}>
+          <List ariaLabel="Spots">
             {spots.map((s, i) => {
               const visible = s.visible !== false;
-              const isSelected = s.id === tool.selectedSpotId;
+              const name = `${s.mode === "clone" ? "Clone" : "Heal"} ${i + 1}`;
               return (
-                <div key={s.id} className={cls.spot + on(isSelected)}>
-                  <button
-                    type="button"
-                    title={visible ? "Hide" : "Show"}
-                    className={cls.eye + (visible ? "" : ` ${cls.hidden}`)}
-                    onClick={() => toggleVisibility(s.id, visible)}
-                  >
-                    {visible ? "◉" : "○"}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={isSelected}
-                    className={cls.name}
-                    onClick={() => {
-                      setHealTool({ selectedSpotId: s.id });
-                      api.develop.setCanvasTool(HEAL_TOOL);
-                    }}
-                  >
-                    {`${s.mode === "clone" ? "Clone" : "Heal"} ${i + 1}`}
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete"
-                    className={cls.remove}
-                    onClick={() => {
-                      removeSpot(s.id);
-                      void commitEdit("Delete Spot");
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
+                <ListRow
+                  key={s.id}
+                  label={name}
+                  selected={s.id === tool.selectedSpotId}
+                  visible={visible}
+                  onToggleVisible={() => toggleVisibility(s.id, visible)}
+                  onClick={() => {
+                    setHealTool({ selectedSpotId: s.id });
+                    api.develop.setCanvasTool(HEAL_TOOL);
+                  }}
+                  onRemove={() => {
+                    removeSpot(s.id);
+                    void commitEdit("Delete Spot");
+                  }}
+                  removeLabel={`Delete ${name}`}
+                />
               );
             })}
-          </div>
+          </List>
         )}
       </div>
     </Panel>

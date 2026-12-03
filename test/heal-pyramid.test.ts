@@ -48,6 +48,28 @@ describe("HealPyramid", () => {
   });
 });
 
+describe("HealPyramid.detail", () => {
+  it("keeps the per-pixel grain a coarse level averages flat apart from a smooth surface of the same tone", () => {
+    // Left half a 1-px checker of 100 and 160, right half flat 130: level 2
+    // (32 × 16) sees both halves as 130.
+    const checker = (x: number, y: number): RGB => ((x + y) % 2 ? [160, 160, 160] : [100, 100, 100]);
+    const p = new HealPyramid(rgba(128, 64, (x, y) => (x < 64 ? checker(x, y) : [130, 130, 130])), 128, 64);
+    const maps = p.detail(2);
+    expect(maps).toHaveLength(2);
+    const at = (m: Float32Array, x: number, y: number) => m[y * 32 + x];
+    // Level 0's steps are 60 across and down: log(60² + 9) on the checker,
+    // log(9) on the flat side.
+    expect(at(maps[0], 3, 3)).toBeCloseTo(Math.log(3600 + 9), 4);
+    expect(at(maps[0], 24, 3)).toBeCloseTo(Math.log(9), 4);
+    // Level 1 averages the checker to a flat 130 too.
+    expect(at(maps[1], 3, 3)).toBeCloseTo(Math.log(9), 4);
+  });
+
+  it("has nothing finer than level 0", () => {
+    expect(new HealPyramid(rgba(40, 40, () => [1, 2, 3]), 40, 40).detail(0)).toEqual([]);
+  });
+});
+
 describe("featureCrop", () => {
   const read = (m: Float32Array, c: { x0: number; y0: number; w: number }, x: number, y: number) =>
     m[(y - c.y0) * c.w + (x - c.x0)];

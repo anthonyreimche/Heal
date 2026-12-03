@@ -1,6 +1,7 @@
-// The rings show the disc the stage heals. A spot is a disc in the photo; the
-// photo's transform draws it on screen, so with Transform ▸ Aspect +100 (1.5×
-// wider, 1/1.5 as tall) the healed disc is an ellipse and its ring must be too.
+// The rings show the disc the stage heals. A spot is a disc in the photo; core's
+// overlay mapping draws it on screen through the photo's geometry, so where that
+// stretches the photo 1.5× wider and 1/1.5 as tall (Transform ▸ Aspect +100) the
+// healed disc is an ellipse and its ring must be too.
 // The cursor ring is the official brush ring core draws, which does the same
 // for the spot a click would heal.
 
@@ -34,9 +35,9 @@ const spot = (over: Partial<RetouchSpot> = {}): RetouchSpot => ({
 
 let rig: Rig;
 
-function withAspect(aspect: number, retouch: RetouchSpot[]) {
-  const { params } = rig.develop.getState();
-  rig.develop.setState({ params: { ...params, retouch, transform: { ...params.transform, aspect } } });
+function withStretch(stretch: number, retouch: RetouchSpot[]) {
+  rig.setView({ stretch });
+  rig.develop.setState({ params: { ...rig.develop.getState().params, retouch } });
 }
 
 /** Half-extents on screen of a drawn ring, whatever element draws it. */
@@ -65,16 +66,15 @@ const spotRing = () => {
 
 beforeEach(() => {
   rig = fakeApi();
-  rig.overlay.setState({ imageAspect: 1 });
   initRuntime(rig.api);
   resetHealTool();
 });
 
 afterEach(cleanup);
 
-describe("with Aspect +100", () => {
+describe("stretched 1.5× wide", () => {
   it("draws a round spot's ring as the stretched disc it heals", () => {
-    withAspect(100, [spot()]);
+    withStretch(WIDE, [spot()]);
     render(<HealCanvas rect={RECT} />);
     const { rx, ry } = extent(spotRing());
     expect(rx).toBeCloseTo(50 * WIDE, 0);
@@ -83,7 +83,7 @@ describe("with Aspect +100", () => {
 
   it("traces a brush spot's outline as the stretched dabs", () => {
     const dabs = [{ x: 0.5, y: 0.5, radius: 0.05, erase: false, feather: 0.5 }];
-    withAspect(100, [spot({ shape: "brush", dabs })]);
+    withStretch(WIDE, [spot({ shape: "brush", dabs })]);
     render(<HealCanvas rect={RECT} />);
     const { rx, ry } = extent(spotRing());
     expect(Math.abs(rx - 50 * WIDE)).toBeLessThan(2);
@@ -92,7 +92,7 @@ describe("with Aspect +100", () => {
 
 
   it("grabs a spot anywhere on its ring, not just inside the unstretched circle", () => {
-    withAspect(100, [spot()]);
+    withStretch(WIDE, [spot()]);
     render(<HealCanvas rect={RECT} />);
     fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 570, clientY: 500 });
     fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 570, clientY: 500 });
@@ -101,7 +101,7 @@ describe("with Aspect +100", () => {
   });
 
   it("leaves a spot alone outside its ring's short axis", () => {
-    withAspect(100, [spot()]);
+    withStretch(WIDE, [spot()]);
     setHealTool({ selectedSpotId: null });
     render(<HealCanvas rect={RECT} />);
     fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 500, clientY: 545 });
@@ -110,11 +110,10 @@ describe("with Aspect +100", () => {
   });
 });
 
-describe("with Aspect +100 and Straighten 30°", () => {
+describe("stretched 1.5× wide and turned 30°", () => {
   it("turns a round spot's ring with the traced outline of the same disc", () => {
-    const { params } = rig.develop.getState();
-    const transform = { ...params.transform, aspect: 100 };
-    rig.develop.setState({ params: { ...params, straighten: 30, transform, retouch: [spot()] } });
+    rig.setView({ stretch: WIDE, turn: 30 });
+    rig.develop.setState({ params: { ...rig.develop.getState().params, retouch: [spot()] } });
     const ring = render(<HealCanvas rect={RECT} />);
     const round = extent(spotRing());
     ring.unmount();
@@ -155,9 +154,9 @@ describe("the cursor ring", () => {
   });
 });
 
-describe("with no transform", () => {
+describe("with no geometry", () => {
   it("keeps a round spot's ring round", () => {
-    withAspect(0, [spot()]);
+    withStretch(1, [spot()]);
     render(<HealCanvas rect={RECT} />);
     const { rx, ry } = extent(spotRing());
     expect(rx).toBeCloseTo(50, 0);

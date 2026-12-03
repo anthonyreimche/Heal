@@ -1,56 +1,156 @@
 // A stand-in Safelight API over real React and zustand. The develop store holds
 // the crop, straighten, transform and spots the way core's does and records
-// every write; the canvas tool is kept as core would keep it, and the source
+// every write. The overlay maps source UV to the screen through a view the test
+// sets: a box on screen, the region it shows, and a stretch and turn standing in
+// for the photo's geometry; each new view hands out new mapping functions, as
+// core's does. The canvas tool is kept as core would keep it, and the source
 // pixels are handed out as core hands them. Core's Panel draws its children,
 // and core's Slider is a stub that keeps the props it was last rendered with,
 // so a test can drive it the way the real one would. The official brush hands
 // out the defaults the test asks for, steps without holding to a range (core's
 // own tests cover that) and records what it was asked; its ring is a stub that
-// keeps the props of each one drawn.
+// keeps the props of each one drawn. Notices are kept as they were raised.
+// Shortcuts are kept as registered, bound to their default combo unless the
+// test rebinds one, and the app shows the module the test sets.
 
 import * as React from "react";
+import { vi } from "vitest";
 import { create } from "zustand";
 import type {
+  AppStore,
   BrushCursorProps,
   BrushSettings,
   ButtonProps,
+  KeyActionContribution,
   CanvasTool,
+  CropRect,
   DevelopOverlayState,
   DevelopParams,
-  DevelopStoreState,
+  DevelopState,
+  ListProps,
+  ModuleId,
+  ListRowProps,
+  NoticeOptions,
+  OverlayPoint,
+  OverlayRect,
   PanelContribution,
   PanelProps,
   ProcessingStageContribution,
   SafelightAPI,
+  SectionProps,
   SegmentedControlProps,
   SliderProps,
   SourcePixels,
-  StoreApi,
+  StackProps,
   StylesheetContribution,
-  UiTokens,
+  UITokens,
 } from "../../src/safelight";
-import { DEFAULT_CROP, DEFAULT_TRANSFORM } from "../../src/defaults";
 
 export type DevelopCall =
   | { setParam: keyof DevelopParams; value: unknown }
   | { commitEdit: string }
   | { resetParams: (keyof DevelopParams)[]; label: string };
 
-export const TOKENS: UiTokens = {
-  accent: "var(--color-accent)",
+export const TOKENS: FakeTokens = {
   surface2: "var(--color-surface-2)",
-  textPrimary: "var(--color-text-primary)",
-  textSecondary: "var(--color-text-secondary)",
   textMuted: "var(--color-text-muted)",
-  labelRed: "var(--color-label-red)",
 };
 
-export const PARAMS: DevelopParams = {
-  crop: { ...DEFAULT_CROP },
+// Heal reads only these of core's params, so the rest stay out of the fake.
+export const PARAMS = {
+  crop: { x: 0, y: 0, width: 1, height: 1 },
   straighten: 0,
-  transform: { ...DEFAULT_TRANSFORM },
+  transform: {
+    perspectiveV: 0,
+    perspectiveH: 0,
+    aspect: 0,
+    scale: 100,
+    offsetX: 0,
+    offsetY: 0,
+    flipH: false,
+    flipV: false,
+  },
   retouch: [],
+} as unknown as DevelopParams;
+
+type FakeTokens = Pick<UITokens, "surface2" | "textMuted">;
+
+export type FakeDevelopState = Pick<
+  DevelopState,
+  "params" | "photoId" | "bypassedPanels" | "setParam" | "commitEdit" | "resetParams"
+>;
+
+type Develop = SafelightAPI["develop"];
+
+export type FakeUIState = { activeModule: ModuleId };
+
+/** The members of SafelightAPI this fake implements, typed against the real thing. */
+type FakeMembers = Pick<SafelightAPI, "version" | "extensionId" | "react" | "registerPanel" | "registerProcessingStage" | "registerStylesheet" | "registerKeybinding"> & {
+  components: Pick<SafelightAPI["components"], "Panel" | "Slider">;
+  stores: { useDevelopStore: AppStore<FakeDevelopState>; useUIStore: AppStore<FakeUIState> };
+  keybindings: Pick<SafelightAPI["keybindings"], "getBinding">;
+  develop: Pick<Develop, "useDevelopOverlay" | "setCanvasTool" | "useCanvasToolHeld" | "sourcePixels" | "onSourcePixels" | "BrushCursor" | "framePoint"> & {
+    brush: Pick<Develop["brush"], "defaults" | "actions" | "step">;
+  };
+  cursors: Pick<SafelightAPI["cursors"], "resolve">;
+  ui: Pick<SafelightAPI["ui"], "Button" | "SegmentedControl" | "Section" | "Stack" | "List" | "ListRow" | "notify"> & { tokens: FakeTokens };
 };
+
+/** What the canvas shows, as the overlay maps it. */
+export interface View {
+  /** The box the full image region sits in on screen; null before layout. */
+  rect: OverlayRect | null;
+  region: CropRect;
+  imageAspect: number;
+  /** Width over height the geometry stretches the photo by, about its centre. */
+  stretch: number;
+  /** Degrees the geometry turns the photo by, about its centre. */
+  turn: number;
+}
+
+export const VIEW: View = {
+  rect: { x: 0, y: 0, w: 1000, h: 1000 },
+  region: { x: 0, y: 0, width: 1, height: 1 },
+  imageAspect: 1,
+  stretch: 1,
+  turn: 0,
+};
+
+// The turn and stretch act where rotation is circular: centred, x scaled by
+// the image aspect.
+function overlayOf(view: View, nonce: number, screenCalls: (u: number, v: number) => void): DevelopOverlayState {
+  const { rect, region, imageAspect: a, stretch: k, turn } = view;
+  const unmapped = { rect, imageRect: rect, nonce, region: null, imageAspect: a, zoomScale: 1 };
+  if (!rect) return { ...unmapped, toScreen: null, toImage: null, radiusToScreen: null, radiusToImage: null };
+  const t = (turn * Math.PI) / 180;
+  const c = Math.cos(t), s = Math.sin(t);
+  const toScreen = (u: number, v: number): OverlayPoint => {
+    screenCalls(u, v);
+    const X = (u - 0.5) * a, Y = v - 0.5;
+    const rx = c * X + s * Y, ry = -s * X + c * Y;
+    const tx = (rx * k) / a + 0.5, ty = ry / k + 0.5;
+    return {
+      x: rect.x + ((tx - region.x) / region.width) * rect.w,
+      y: rect.y + ((ty - region.y) / region.height) * rect.h,
+    };
+  };
+  const toImage = (x: number, y: number): OverlayPoint => {
+    const tx = region.x + ((x - rect.x) / rect.w) * region.width;
+    const ty = region.y + ((y - rect.y) / rect.h) * region.height;
+    const rx = ((tx - 0.5) * a) / k, ry = (ty - 0.5) * k;
+    const X = c * rx - s * ry, Y = s * rx + c * ry;
+    return { x: X / a + 0.5, y: Y + 0.5 };
+  };
+  const pxPerUnit = rect.w / region.width;
+  return {
+    ...unmapped,
+    region,
+    toScreen,
+    toImage,
+    radiusToScreen: (r) => r * pxPerUnit,
+    radiusToImage: (px) => px / pxPerUnit,
+  };
+}
 
 /** The official brush's defaults as core hands them out. */
 export const BRUSH_DEFAULTS: Readonly<BrushSettings> = Object.freeze({ size: 0.08, feather: 0.5, opacity: 1, flow: 1 });
@@ -73,8 +173,12 @@ export interface BrushStepAsked {
 
 export interface Rig {
   api: SafelightAPI;
-  develop: StoreApi<DevelopStoreState>;
-  overlay: StoreApi<DevelopOverlayState>;
+  develop: AppStore<FakeDevelopState>;
+  overlay: AppStore<DevelopOverlayState>;
+  /** Show a new view, merged over the one shown now. */
+  setView(view: Partial<View>): void;
+  /** Each point the overlay's toScreen mapped, across every view. */
+  screenCalls: ReturnType<typeof vi.fn<(u: number, v: number) => void>>;
   calls: DevelopCall[];
   panels: PanelContribution[];
   stages: ProcessingStageContribution[];
@@ -91,6 +195,13 @@ export interface Rig {
   brushCursors(): BrushCursorProps[];
   /** Interface scale as framePoint applies it. */
   setFrameZoom(zoom: number): void;
+  /** Each notice raised, as raised. */
+  notices: (string | NoticeOptions)[];
+  /** Each shortcut registered, as registered. */
+  keybindings: KeyActionContribution[];
+  /** Bind action `id` to `combo`, as a rebind in Preferences would. */
+  rebind(id: string, combo: string): void;
+  ui: AppStore<FakeUIState>;
 }
 
 function Button({ active, variant: _variant, size: _size, full: _full, type = "button", children, ...rest }: ButtonProps) {
@@ -108,6 +219,39 @@ function SegmentedControl({ value, onChange, options }: SegmentedControlProps) {
         o.label,
       ),
     ),
+  );
+}
+
+function Section({ title, right, children }: SectionProps) {
+  return React.createElement(
+    "div",
+    { "data-section": "" },
+    React.createElement("div", { "data-section-title": "" }, title, right),
+    children,
+  );
+}
+
+function Stack({ children, gap }: StackProps) {
+  return React.createElement("div", { "data-stack": "", "data-gap": gap }, children);
+}
+
+function List({ children, ariaLabel }: ListProps) {
+  return React.createElement("ol", { "aria-label": ariaLabel }, children);
+}
+
+// Names its eye and ✕ as core's ListRow does, and announces the selected row as
+// current on its main button.
+function ListRow({ label, selected, current, dimmed, visible = true, onToggleVisible, onRemove, removeLabel, ...rest }: ListRowProps) {
+  const text = typeof label === "string" ? label : "";
+  const eye = `${visible ? "Hide" : "Show"} ${text}`;
+  const remove = removeLabel ?? `Remove ${text}`;
+  return React.createElement(
+    "li",
+    { "data-dimmed": dimmed ? "" : undefined },
+    onToggleVisible &&
+      React.createElement("button", { type: "button", "aria-label": eye, title: eye, onClick: onToggleVisible }, visible ? "◉" : "○"),
+    React.createElement("button", { type: "button", "aria-current": selected || current ? "true" : undefined, ...rest }, label),
+    onRemove && React.createElement("button", { type: "button", "aria-label": remove, title: remove, onClick: onRemove }, "×"),
   );
 }
 
@@ -129,8 +273,12 @@ export function fakeApi({
   const cursors = new Map<number, BrushCursorProps>();
   let nextCursor = 0;
   let frameZoom = 1;
+  const notices: (string | NoticeOptions)[] = [];
+  const keybindings: KeyActionContribution[] = [];
+  const rebinds = new Map<string, string>();
+  const ui = create<FakeUIState>(() => ({ activeModule: "develop" }));
 
-  const develop: StoreApi<DevelopStoreState> = create<DevelopStoreState>()((set) => ({
+  const develop = create<FakeDevelopState>()((set) => ({
     params: { ...PARAMS, ...params },
     photoId: "p",
     bypassedPanels: {},
@@ -146,7 +294,10 @@ export function fakeApi({
       set({ params: { ...PARAMS } });
     },
   }));
-  const overlay: StoreApi<DevelopOverlayState> = create<DevelopOverlayState>()(() => ({ region: null, imageAspect: 1 }));
+  const screenCalls = vi.fn<(u: number, v: number) => void>();
+  let view = VIEW;
+  let nonce = 0;
+  const overlay = create<DevelopOverlayState>()(() => overlayOf(view, nonce, screenCalls));
 
   function Panel({ children, title }: PanelProps) {
     return React.createElement("section", { "aria-label": title }, children);
@@ -172,15 +323,19 @@ export function fakeApi({
     return s && now !== undefined ? { key: s.key, value: Math.round((now + s.by) * 1000) / 1000 } : null;
   }
 
-  const api: SafelightAPI = {
+  const members: FakeMembers = {
     version: 1,
     extensionId: "safelight.heal",
     react: React,
     registerPanel: (c) => void panels.push(c),
     registerProcessingStage: (c) => void stages.push(c),
     registerStylesheet: (c) => void stylesheets.push(c),
+    registerKeybinding: (c) => void keybindings.push(c),
+    keybindings: {
+      getBinding: (id) => rebinds.get(id) ?? keybindings.find((k) => k.id === id)?.defaultCombo ?? "",
+    },
     components: { Panel, Slider },
-    stores: { useDevelopStore: develop },
+    stores: { useDevelopStore: develop, useUIStore: ui },
     develop: {
       useDevelopOverlay: () => overlay(),
       setCanvasTool: (t) => tool.setState({ tool: t }),
@@ -197,14 +352,32 @@ export function fakeApi({
         return { x: (clientX - r.left) / frameZoom, y: (clientY - r.top) / frameZoom };
       },
     },
-    cursors: { resolve: (token) => (token === "crosshair" ? "crosshair" : "default") },
-    ui: { tokens: TOKENS, Button, SegmentedControl },
+    cursors: { resolve: (token) => ({ crosshair: "crosshair", "crop-move": "move" })[token] ?? "default" },
+    ui: {
+      tokens: TOKENS,
+      Button,
+      SegmentedControl,
+      Section,
+      Stack,
+      List,
+      ListRow,
+      notify: (notice) => {
+        notices.push(notice);
+        return { update: () => {}, close: () => {} };
+      },
+    },
   };
+  const api = members as unknown as SafelightAPI;
 
   return {
     api,
     develop,
     overlay,
+    setView: (next) => {
+      view = { ...view, ...next };
+      overlay.setState(overlayOf(view, ++nonce, screenCalls));
+    },
+    screenCalls,
     calls,
     panels,
     stages,
@@ -225,5 +398,9 @@ export function fakeApi({
     setFrameZoom: (zoom) => {
       frameZoom = zoom;
     },
+    notices,
+    keybindings,
+    rebind: (id, combo) => void rebinds.set(id, combo),
+    ui,
   };
 }

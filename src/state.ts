@@ -10,7 +10,9 @@
 
 import { React, api } from "./rt";
 import type { RetouchSpot } from "./safelight";
+import { sourceAspect } from "./heal-source";
 import { MAX_SPOTS } from "./stages";
+import { resizeDabs } from "./stroke";
 
 export interface HealTool {
   /** Image-height units. */
@@ -79,4 +81,31 @@ export function updateSpot(id: string, patch: Partial<RetouchSpot>): void {
 export function removeSpot(id: string): void {
   setSpots(spots().filter((s) => s.id !== id));
   if (tool.selectedSpotId === id) setHealTool({ selectedSpotId: null });
+}
+
+/** A spot setting the panel's sliders and the brush shortcuts set. */
+export type SpotSetting = "size" | "feather" | "opacity";
+
+/** The spot being edited, if any. */
+export const selectedSpot = (): RetouchSpot | null => spots().find((s) => s.id === tool.selectedSpotId) ?? null;
+
+/** Set `key` on the selected spot, or for new spots with none selected: size
+ *  in image-height units, feather and opacity in percent, each snapped to the
+ *  whole percent its slider steps by. A brush stroke's dabs take a new size
+ *  and feather, since it draws from them. */
+export function setSpotSetting(key: SpotSetting, value: number): void {
+  const v = key === "size" ? Math.round(value * 100) / 100 : Math.round(value);
+  const selected = selectedSpot();
+  if (!selected) {
+    setHealTool({ [key]: v });
+    return;
+  }
+  const dabs = selected.shape === "brush" ? selected.dabs : undefined;
+  if (key === "size") {
+    updateSpot(selected.id, { radius: v, ...(dabs && { dabs: resizeDabs(dabs, v, sourceAspect() ?? 1) }) });
+  } else if (key === "feather") {
+    updateSpot(selected.id, { feather: v, ...(dabs && { dabs: dabs.map((d) => ({ ...d, feather: v / 100 })) }) });
+  } else {
+    updateSpot(selected.id, { opacity: v });
+  }
 }
