@@ -6,6 +6,7 @@
 // "New source": the selected spot takes the next of the sources the search
 // offers it (findHealSources), and after the last comes back to the first. The
 // way out where the first pick copies something the spot's surroundings lack.
+// A filled spot takes the next of its fills, cheapest seams first.
 
 import { api } from "./rt";
 import type { RetouchSpot } from "./safelight";
@@ -13,6 +14,7 @@ import { findHealSources } from "./heal-source";
 import type { HealSource } from "./heal-source";
 import { regionAnchor, spotRegion } from "./heal-region";
 import { selectedSpot, updateSpot } from "./state";
+import { fillOf, fillSpot } from "./fills";
 
 export const NEW_SOURCE_ACTION = "safelight.heal.new-source";
 
@@ -56,6 +58,12 @@ function sourcesFor(s: RetouchSpot): HealSource[] {
 export function newSource(): void {
   const s = selectedSpot();
   if (!s || api.stores.useUIStore.getState().activeModule !== "develop") return;
+  const fill = fillOf(s);
+  if (fill) {
+    // The next of the spot's fills in cost order; past the last, the first.
+    void fillSpot(s, "New Source", fill);
+    return;
+  }
   const placed = sourcesFor(s).map((found) => placeSource(s, found));
   const now = placed.findIndex((p) => Math.abs((p.srcX ?? 0) - s.srcX) < SAME && Math.abs((p.srcY ?? 0) - s.srcY) < SAME);
   if (placed.length === 0 || (placed.length === 1 && now === 0)) {

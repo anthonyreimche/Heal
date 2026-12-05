@@ -15,7 +15,13 @@ another part of the photo over them.
   the photo, as one undo step, and after the last it comes back to the first
   pick. Rebind `/` in Preferences ▸ Shortcuts (New heal source).
 - **Heal** blends the copy into its surroundings; **Clone** copies it as it
-  is.
+  is. **Fill** builds the spot from many places round it, for a spot no
+  single source matches, such as a stroke along a shore lined with birds. It
+  takes a moment after you let go. A filled spot shows no source to drag;
+  **New source** fills it again another way. A spot keeps its fill through
+  undo. Pasted, synced or applied with a preset onto another photo, it heals
+  there from one source until you open that photo, which fills it again
+  from its own surroundings.
 - **Size**, **Feather** and **Opacity** set what new spots take, or change
   the selected spot, brush strokes included. While the tool is on, dragging
   Size or Feather shows the brush at the middle of the photo.

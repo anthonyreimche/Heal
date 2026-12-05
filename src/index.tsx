@@ -12,8 +12,11 @@ import { initRuntime } from "./rt";
 import type { SafelightAPI } from "./safelight";
 import { setHealSourceImage } from "./heal-source";
 import { NEW_SOURCE_ACTION, newSource } from "./new-source";
-import { type Line, healStage } from "./stages";
+import { FILL_OWNER_TEXTURE, type Line, STAGE_ID, healStage } from "./stages";
 import { resetHealTool, setHealTool } from "./state";
+import { refillStale, setFillImage, setFillRunner } from "./fills";
+import { ownerTexture } from "./fill-data";
+import { localRunner, workerRunner } from "./fill-runner";
 import { healCss } from "./styles";
 
 export const PANEL_ID = "core.retouch";
@@ -24,11 +27,20 @@ export const LINE = __SAFELIGHT_LINE__ as Line;
 
 let stop: (() => void)[] = [];
 
+// The search image, to this window's source search and the fill runner's.
+function showSourcePixels(p: { data: Uint8ClampedArray; width: number; height: number }): void {
+  setHealSourceImage(p.data, p.width, p.height);
+  setFillImage(p.data, p.width, p.height);
+}
+
 export function activate(host: SafelightAPI): void {
   initRuntime(host);
   resetHealTool();
   host.registerStylesheet({ id: STYLESHEET_ID, css: healCss(host.ui.tokens) });
   host.registerProcessingStage(healStage(LINE));
+  // Each photo's frames draw its own owner key, so a fill draws only on the
+  // photo it was worked out for.
+  if (LINE === 3) host.setStageTextureProvider(STAGE_ID, FILL_OWNER_TEXTURE, async (photo) => ownerTexture(photo));
   host.registerPanel({
     id: PANEL_ID,
     title: "Heal",
@@ -44,13 +56,15 @@ export function activate(host: SafelightAPI): void {
   for (const s of stop) s();
   // The source search reads the open photo's pixels, which core hands over
   // once the photo has a frame and again for each new one.
+  setFillRunner(typeof Worker === "function" ? workerRunner() : localRunner());
   const searched = host.develop.sourcePixels();
-  if (searched) setHealSourceImage(searched.data, searched.width, searched.height);
+  if (searched) showSourcePixels(searched);
   stop = [
-    host.develop.onSourcePixels((p) => setHealSourceImage(p.data, p.width, p.height)),
-    // Another photo: its spots aren't the ones selected, and the tool is let go.
+    host.develop.onSourcePixels(showSourcePixels),
     host.stores.useDevelopStore.subscribe((s, prev) => {
+      if (s.history !== prev.history || s.historyIndex !== prev.historyIndex || s.photoId !== prev.photoId) refillStale();
       if (s.photoId === prev.photoId) return;
+      // Another photo: its spots aren't the ones selected, and the tool is let go.
       setHealTool({ selectedSpotId: null });
       host.develop.setCanvasTool(null);
     }),
@@ -60,5 +74,6 @@ export function activate(host: SafelightAPI): void {
 export function deactivate(): void {
   for (const s of stop) s();
   stop = [];
+  setFillRunner(localRunner());
   resetHealTool();
 }

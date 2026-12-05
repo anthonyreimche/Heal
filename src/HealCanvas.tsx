@@ -16,6 +16,7 @@ import { findHealSource, healColorOffset, strokeColorOffset } from "./heal-sourc
 import { regionAnchor, sourceInFrame, spotRegion } from "./heal-region";
 import { placeSource } from "./new-source";
 import { MAX_RBRUSH } from "./stages";
+import { fillOf, fillSpot, refillIfSized } from "./fills";
 import { addSpot, healTool, removeSpot, selectedSpot, setHealTool, setSpotSetting, updateSpot, useHealTool } from "./state";
 
 type Rect = OverlayRect;
@@ -209,6 +210,9 @@ export function HealCanvas(_props: { rect: Rect }) {
 
   const frameXY = (e: ReactPointerEvent) => api.develop.framePoint(e.currentTarget, e.clientX, e.clientY);
   const params = () => useDevelopStore.getState().params;
+  const spotById = (id: string) => params().retouch.find((sp) => sp.id === id);
+  // Spots drawn from a fill, which have no one source to show or grab.
+  const filled = React.useMemo(() => new Set(spots.filter((s) => fillOf(s)).map((s) => s.id)), [spots]);
 
   function hitSpot(px: number, py: number, toImage: ScreenMap): { kind: "spot-dst" | "spot-src"; id: string } | null {
     const p = toImage(px, py);
@@ -225,8 +229,10 @@ export function HealCanvas(_props: { rect: Rect }) {
     for (let i = spots.length - 1; i >= 0; i--) {
       const s = spots[i];
       // Source: a brush source can be grabbed anywhere on its (offset) shape;
-      // a circle source only near its anchor.
-      if (s.shape === "brush" && s.dabs) {
+      // a circle source only near its anchor. A fill has none to grab.
+      if (filled.has(s.id)) {
+        // Its several sources are the fill's, not the spot's.
+      } else if (s.shape === "brush" && s.dabs) {
         const ox = s.srcX - s.dstX, oy = s.srcY - s.dstY;
         if (s.dabs.some((d) => grabs(d.x + ox, d.y + oy, d.radius))) return { kind: "spot-src", id: s.id };
       } else if (grabs(s.srcX, s.srcY, s.radius)) {
@@ -263,7 +269,7 @@ export function HealCanvas(_props: { rect: Rect }) {
     addSpot({
       id,
       shape: "brush",
-      mode: t.mode,
+      mode: t.mode === "fill" ? "heal" : t.mode,
       visible: true,
       dstX: down.x,
       dstY: down.y,
@@ -327,6 +333,8 @@ export function HealCanvas(_props: { rect: Rect }) {
             srcX: src.x,
             srcY: src.y,
           };
+          // A fill is kept from the spot's anchor, so it moves with it until
+          // it is filled again where it lands.
           if (s.dabs) patch.dabs = s.dabs.map((db) => ({ ...db, x: db.x + dx, y: db.y + dy }));
           updateSpot(d.id, patch);
           d.downSrc = { x: d.downSrc.x + dx, y: d.downSrc.y + dy };
@@ -355,16 +363,19 @@ export function HealCanvas(_props: { rect: Rect }) {
   // rather than the first click. Heal and clone both search; clone weighs
   // matching colour more, since it copies verbatim. Either can be dragged
   // afterwards. The recolour is kept for a clone too, for a switch to Heal.
-  function chooseSource(id: string) {
+  // A spot painted in Fill mode skips the search, so letting go costs no
+  // more than a frame: it draws from the offset clear of itself until its fill
+  // is in.
+  function chooseSource(id: string, search: boolean) {
     const s = params().retouch.find((sp) => sp.id === id);
     if (!s) return;
     const region = spotRegion(s);
-    const auto = findHealSource(region, s.mode);
+    const auto = search ? findHealSource(region, s.mode) : null;
     if (auto) {
       updateSpot(id, placeSource(s, auto));
       return;
     }
-    // No usable candidate: offset clear of the painted region.
+    // No usable candidate, or none searched for: offset clear of the painted region.
     let rad = s.radius;
     if (region.kind === "brush") {
       const c = regionAnchor(region);
@@ -384,9 +395,14 @@ export function HealCanvas(_props: { rect: Rect }) {
     if (d.kind === "paint") {
       if (d.dabs && d.dabs.length <= 1) updateSpot(d.id, { shape: "circle", dabs: undefined });
       // Decide the source now that the whole stroke is known.
-      chooseSource(d.id);
+      chooseSource(d.id, healTool().mode !== "fill");
     }
+    const changed = spotById(d.id);
     void useDevelopStore.getState().commitEdit("Retouch");
+    // The fill comes in after, as a step of its own: a spot painted in Fill
+    // mode, or a filled one moved, which is filled again where it lands.
+    const fills = d.kind === "paint" ? healTool().mode === "fill" : d.kind === "spot-dst" && !!changed && !!fillOf(changed);
+    if (changed && fills) void fillSpot(changed, "Fill Spot");
   };
 
   const Outlines = memoOutlines();
@@ -406,7 +422,7 @@ export function HealCanvas(_props: { rect: Rect }) {
     >
       {toScreen && (
         <svg style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none" }}>
-          <Outlines spots={spots} selectedSpotId={tool.selectedSpotId} toScreen={toScreen} imageAspect={imageAspect} />
+          <Outlines spots={spots} filled={filled} selectedSpotId={tool.selectedSpotId} toScreen={toScreen} imageAspect={imageAspect} />
         </svg>
       )}
       <BrushRings pointer={pointer} />
@@ -416,12 +432,14 @@ export function HealCanvas(_props: { rect: Rect }) {
 
 interface SpotOutlinesProps {
   spots: RetouchSpot[];
+  /** Ids of the spots drawn from a fill. */
+  filled: ReadonlySet<string>;
   selectedSpotId: string | null;
   toScreen: ScreenMap;
   imageAspect: number;
 }
 
-function SpotOutlines({ spots, selectedSpotId, toScreen, imageAspect }: SpotOutlinesProps) {
+function SpotOutlines({ spots, filled, selectedSpotId, toScreen, imageAspect }: SpotOutlinesProps) {
   // Traced where the dabs are round, the photo scaled to image-height units,
   // then drawn through the overlay mapping, so the outline is the region it heals.
   const brushOutline = (s: RetouchSpot, dabs: BrushDab[]) => {
@@ -442,6 +460,8 @@ function SpotOutlines({ spots, selectedSpotId, toScreen, imageAspect }: SpotOutl
         const dst = toScreen(s.dstX, s.dstY);
         const sel = s.id === selectedSpotId;
         const col = "#e0e0e0";
+        // A fill copies from several places, none of them its source to show.
+        const sourced = !filled.has(s.id);
         if (s.shape === "brush" && s.dabs && s.dabs.length > 0) {
           // One outline for the whole painted region; the source mirrors that
           // exact shape, translated by the source offset (transform is affine).
@@ -449,8 +469,12 @@ function SpotOutlines({ spots, selectedSpotId, toScreen, imageAspect }: SpotOutl
           const dx = src.x - dst.x, dy = src.y - dst.y;
           return (
             <g key={s.id} data-spot={s.id}>
-              <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke={col} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
-              <path d={outline} fill="none" stroke={col} strokeWidth={1} strokeDasharray="2 2" strokeLinecap="round" strokeLinejoin="round" opacity={0.8} transform={`translate(${dx} ${dy})`} />
+              {sourced && (
+                <>
+                  <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke={col} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
+                  <path d={outline} fill="none" stroke={col} strokeWidth={1} strokeDasharray="2 2" strokeLinecap="round" strokeLinejoin="round" opacity={0.8} transform={`translate(${dx} ${dy})`} />
+                </>
+              )}
               <path d={outline} fill="none" stroke={col} strokeWidth={sel ? 2 : 1.2} strokeLinecap="round" strokeLinejoin="round" />
             </g>
           );
@@ -459,8 +483,12 @@ function SpotOutlines({ spots, selectedSpotId, toScreen, imageAspect }: SpotOutl
         const dstDisc = discOnScreen(toScreen, s.dstX, s.dstY, s.radius, imageAspect);
         return (
           <g key={s.id} data-spot={s.id}>
-            <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke={col} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
-            <ellipse {...ellipseAt(src.x, src.y, srcDisc.rx, srcDisc.ry, srcDisc.angle)} fill="none" stroke={col} strokeWidth={1} strokeDasharray="2 2" />
+            {sourced && (
+              <>
+                <line x1={src.x} y1={src.y} x2={dst.x} y2={dst.y} stroke={col} strokeWidth={1} strokeDasharray="3 3" opacity={0.7} />
+                <ellipse {...ellipseAt(src.x, src.y, srcDisc.rx, srcDisc.ry, srcDisc.angle)} fill="none" stroke={col} strokeWidth={1} strokeDasharray="2 2" />
+              </>
+            )}
             <ellipse {...ellipseAt(dst.x, dst.y, dstDisc.rx, dstDisc.ry, dstDisc.angle)} fill="none" stroke={col} strokeWidth={sel ? 2 : 1.2} />
           </g>
         );
@@ -492,7 +520,10 @@ function brushAction(action: string, run: boolean): boolean {
   if (!step || step.key === "flow") return false;
   if (run) {
     setSpotSetting(step.key, step.key === "size" ? step.value : step.value * 100);
-    if (spot) void api.stores.useDevelopStore.getState().commitEdit(STEP_LABELS[step.key]);
+    if (spot) {
+      void api.stores.useDevelopStore.getState().commitEdit(STEP_LABELS[step.key]);
+      refillIfSized(spot.id, step.key);
+    }
   }
   return true;
 }

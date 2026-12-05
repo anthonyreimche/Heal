@@ -21,7 +21,9 @@ export interface HealTool {
   feather: number;
   /** 0 to 100. */
   opacity: number;
-  mode: "heal" | "clone";
+  /** What a new spot does: heal or clone from one source, or fill from
+   *  several (a heal spot with a fill; fills.ts). */
+  mode: "heal" | "clone" | "fill";
   selectedSpotId: string | null;
   /** A Size or Feather slider is being dragged. */
   preview: boolean;

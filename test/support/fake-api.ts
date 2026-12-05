@@ -1,5 +1,5 @@
 // A stand-in Safelight API over real React and zustand. The develop store holds
-// the crop, straighten, transform and spots the way core's does and records
+// the crop, straighten, transform, spots and param bag the way core's does and records
 // every write. The overlay maps source UV to the screen through a view the test
 // sets: a box on screen, the region it shows, and a stretch and turn standing in
 // for the photo's geometry; each new view hands out new mapping functions, as
@@ -11,7 +11,9 @@
 // own tests cover that) and records what it was asked; its ring is a stub that
 // keeps the props of each one drawn. Notices are kept as they were raised.
 // Shortcuts are kept as registered, bound to their default combo unless the
-// test rebinds one, and the app shows the module the test sets.
+// test rebinds one, and the app shows the module the test sets. A commit files
+// the params as a history step after the current one, and stage texture
+// providers are kept as set.
 
 import * as React from "react";
 import { vi } from "vitest";
@@ -48,6 +50,7 @@ import type {
 
 export type DevelopCall =
   | { setParam: keyof DevelopParams; value: unknown }
+  | { setDynParam: string; value: unknown }
   | { commitEdit: string }
   | { resetParams: (keyof DevelopParams)[]; label: string };
 
@@ -77,15 +80,29 @@ type FakeTokens = Pick<UITokens, "surface2" | "textMuted">;
 
 export type FakeDevelopState = Pick<
   DevelopState,
-  "params" | "photoId" | "bypassedPanels" | "setParam" | "commitEdit" | "resetParams"
+  | "params"
+  | "paramBag"
+  | "photoId"
+  | "bypassedPanels"
+  | "history"
+  | "historyIndex"
+  | "setParam"
+  | "setDynParam"
+  | "commitEdit"
+  | "resetParams"
 >;
 
 type Develop = SafelightAPI["develop"];
 
+export type StageTextureProvider = NonNullable<Parameters<SafelightAPI["setStageTextureProvider"]>[2]>;
+
 export type FakeUIState = { activeModule: ModuleId };
 
 /** The members of SafelightAPI this fake implements, typed against the real thing. */
-type FakeMembers = Pick<SafelightAPI, "version" | "extensionId" | "react" | "registerPanel" | "registerProcessingStage" | "registerStylesheet" | "registerKeybinding"> & {
+type FakeMembers = Pick<
+  SafelightAPI,
+  "version" | "extensionId" | "react" | "registerPanel" | "registerProcessingStage" | "registerStylesheet" | "registerKeybinding" | "setStageTextureProvider"
+> & {
   components: Pick<SafelightAPI["components"], "Panel" | "Slider">;
   stores: { useDevelopStore: AppStore<FakeDevelopState>; useUIStore: AppStore<FakeUIState> };
   keybindings: Pick<SafelightAPI["keybindings"], "getBinding">;
@@ -93,7 +110,7 @@ type FakeMembers = Pick<SafelightAPI, "version" | "extensionId" | "react" | "reg
     brush: Pick<Develop["brush"], "defaults" | "actions" | "step">;
   };
   cursors: Pick<SafelightAPI["cursors"], "resolve">;
-  ui: Pick<SafelightAPI["ui"], "Button" | "SegmentedControl" | "Section" | "Stack" | "List" | "ListRow" | "notify"> & { tokens: FakeTokens };
+  ui: Pick<SafelightAPI["ui"], "Button" | "SegmentedControl" | "Section" | "Stack" | "List" | "ListRow" | "LoadingDots" | "useDelayedFlag" | "notify"> & { tokens: FakeTokens };
 };
 
 /** What the canvas shows, as the overlay maps it. */
@@ -183,6 +200,8 @@ export interface Rig {
   panels: PanelContribution[];
   stages: ProcessingStageContribution[];
   stylesheets: StylesheetContribution[];
+  /** Each stage texture's provider, as last set, by "{stageId}.{key}". */
+  providers: Map<string, StageTextureProvider>;
   /** The canvas tool this extension holds, or null. */
   held(): CanvasTool | null;
   /** Hand the extension new source pixels, as core does for a new frame. */
@@ -264,6 +283,7 @@ export function fakeApi({
   const panels: PanelContribution[] = [];
   const stages: ProcessingStageContribution[] = [];
   const stylesheets: StylesheetContribution[] = [];
+  const providers = new Map<string, StageTextureProvider>();
   const tool = create<{ tool: CanvasTool | null }>(() => ({ tool: null }));
   const sourceListeners = new Set<(pixels: SourcePixels) => void>();
   let pixels = source;
@@ -280,14 +300,25 @@ export function fakeApi({
 
   const develop = create<FakeDevelopState>()((set) => ({
     params: { ...PARAMS, ...params },
+    paramBag: {},
     photoId: "p",
     bypassedPanels: {},
+    history: [],
+    historyIndex: -1,
     setParam: (key, value) => {
       calls.push({ setParam: key, value });
       set((s) => ({ params: { ...s.params, [key]: value } }));
     },
+    setDynParam: (key, value) => {
+      calls.push({ setDynParam: key, value });
+      set((s) => ({ paramBag: { ...s.paramBag, [key]: value } }));
+    },
     commitEdit: async (label) => {
       calls.push({ commitEdit: label });
+      set((s) => {
+        const history = [...s.history.slice(0, s.historyIndex + 1), { timestamp: 0, label, params: s.params }];
+        return { history, historyIndex: history.length - 1 };
+      });
     },
     resetParams: async (keys, label) => {
       calls.push({ resetParams: keys, label });
@@ -331,6 +362,10 @@ export function fakeApi({
     registerProcessingStage: (c) => void stages.push(c),
     registerStylesheet: (c) => void stylesheets.push(c),
     registerKeybinding: (c) => void keybindings.push(c),
+    setStageTextureProvider: (stageId, key, provide) => {
+      if (provide) providers.set(`${stageId}.${key}`, provide);
+      else providers.delete(`${stageId}.${key}`);
+    },
     keybindings: {
       getBinding: (id) => rebinds.get(id) ?? keybindings.find((k) => k.id === id)?.defaultCombo ?? "",
     },
@@ -361,6 +396,9 @@ export function fakeApi({
       Stack,
       List,
       ListRow,
+      LoadingDots: ({ label }) => React.createElement("span", { "data-loading": "" }, `${label ?? ""}…`),
+      // Shows a wait at once; core's waits out its delay first.
+      useDelayedFlag: (active) => active,
       notify: (notice) => {
         notices.push(notice);
         return { update: () => {}, close: () => {} };
@@ -382,6 +420,7 @@ export function fakeApi({
     panels,
     stages,
     stylesheets,
+    providers,
     held: () => tool.getState().tool,
     showSource: (next) => {
       pixels = next;

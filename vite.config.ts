@@ -20,8 +20,19 @@ export default defineConfig({
     outDir: "dist",
     sourcemap: true,
   },
+  plugins: [
+    {
+      // The fill worker is inlined into the bundle (fill-runner.ts); the map
+      // Vite emits beside it would be a file nothing loads.
+      name: "drop-inline-worker-map",
+      generateBundle(_, bundle) {
+        for (const name of Object.keys(bundle)) if (/^assets\/fill-worker-.*\.map$/.test(name)) delete bundle[name];
+      },
+    },
+  ],
   test: {
     include: ["test/**/*.test.{ts,tsx}"],
+    exclude: ["test/gpu/**"],
     environment: "jsdom",
   },
 });

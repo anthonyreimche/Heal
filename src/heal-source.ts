@@ -182,6 +182,11 @@ export function strokeColorOffset(
   return { r: clamp(dR - sR), g: clamp(dG - sG), b: clamp(dB - sB) };
 }
 
+/** The search pyramids, levelled and as core's pixels hold them, or null
+ *  before core hands an image over. */
+export const searchPyramids = (): { levelled: HealPyramid; raw: HealPyramid } | null =>
+  pyramid && rawPyramid ? { levelled: pyramid, raw: rawPyramid } : null;
+
 /** The searched image's width over its height, or null before core hands one over. */
 export const sourceAspect = (): number | null => (iw > 0 && ih > 0 ? iw / ih : null);
 

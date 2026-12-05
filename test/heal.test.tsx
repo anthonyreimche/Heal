@@ -3,7 +3,7 @@
 // panel and the canvas tool: painting a spot, moving it, sizing the brush.
 
 import { createHash } from "node:crypto";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LINE, PANEL_ID, STYLESHEET_ID, activate, deactivate } from "../src/index";
 import { React } from "../src/rt";
@@ -14,17 +14,25 @@ import { type Line, MAX_RBRUSH, MAX_SPOTS, STAGE_ID, healStage } from "../src/st
 import { healTool, setHealTool } from "../src/state";
 import { NEW_SOURCE_ACTION } from "../src/new-source";
 import { setHealSourceImage } from "../src/heal-source";
+import { FILL_TEX_WIDTH, decodeFill, encodeFill, fillBlock, imageLook, ownerTexture } from "../src/fill-data";
+import type { FillStamp } from "../src/fill-data";
+import { coverKey } from "../src/fills";
+import { rankedFills } from "../src/heal-fill";
+import type { HealFill } from "../src/heal-fill";
+import { spotRegion } from "../src/heal-region";
+import { FILL_KEY } from "../src/stages";
 import { fakeApi, PARAMS, type Rig } from "./support/fake-api";
 
 // jsdom has no pointer capture.
 HTMLElement.prototype.setPointerCapture ??= () => {};
 
 /** core's ESSENTIAL_LINE_HASHES for safelight.heal.retouch. Line 3 took the
- *  footprint membrane and the stroke recolour in 3.1.1; core's copy follows it. */
+ *  footprint membrane and the stroke recolour in 3.1.1, and the fills in
+ *  3.1.2; core's copy follows it. */
 const LINE_HASHES: Record<Line, string> = {
   1: "747ee2bf13ec1faaefaf6369283678f1bbcd97ef8de2bfe69c43b1ce6d671767",
   2: "7d48e923e283d2a22f084c7fe42009bf25c480a880d8cc977bac37849782b8a7",
-  3: "da079ffb71574c208b3649be86854ea0619a6f1237054f1d015e6f299fde4870",
+  3: "0bc30aada1559a77b4e323aab213a28b6f97bc11ace5245bd8b83d05e0f54fb6",
 };
 
 /** What a line's hash covers, as the app's stageText writes it. */
@@ -98,6 +106,13 @@ describe("activate", () => {
     expect(healTool().selectedSpotId).toBeNull();
   });
 
+  it("hands each photo its owner key for the fills it owns, as a per-photo texture", async () => {
+    const provide = rig.providers.get(`${STAGE_ID}.uFillOwner`);
+    expect(provide).toBeDefined();
+    const signal = new AbortController().signal;
+    expect(await provide!("photo-1", signal, {})).toEqual(ownerTexture("photo-1"));
+  });
+
   it("lets go of the tool and the selection when another photo opens", () => {
     rig.api.develop.setCanvasTool(HEAL_TOOL);
     setHealTool({ selectedSpotId: "s1" });
@@ -116,7 +131,11 @@ describe("the stage", () => {
     const stage = healStage(3);
     expect(stage).toMatchObject({ id: STAGE_ID, phase: "geometry", anchor: "retouch", glsl: "" });
     expect(stage.defines).toEqual({ MAX_SPOTS: 32, MAX_RBRUSH: 4 });
-    expect(stage.textures).toEqual([{ key: "uRetouchTex", kind: "atlas" }]);
+    expect(stage.textures).toEqual([
+      { key: "uRetouchTex", kind: "atlas" },
+      { key: "uFillTex", kind: "photo" },
+      { key: "uFillOwner", kind: "dynamic", perPhoto: true, format: "rgba16f" },
+    ]);
     expect(stage.patch).toEqual({ active: ["uSpotCount", "uRetouchCount"] });
   });
 
@@ -177,6 +196,112 @@ describe("the stage", () => {
   });
 });
 
+describe("the stage's fills", () => {
+  const dabs = [{ x: 0.5, y: 0.5, radius: 0.02, erase: false, feather: 0.5 }];
+  const aFill = (): HealFill => ({
+    levelW: 512,
+    levelH: 512,
+    mapX: 230,
+    mapY: 230,
+    mapW: 6,
+    mapH: 5,
+    offsets: Int16Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? -40 : 3)),
+    shadeCols: 2,
+    shadeRows: 2,
+    shades: new Float32Array(12),
+    seed: 1,
+    cost: 0,
+  });
+  const filled = (over: Partial<RetouchSpot> = {}) => {
+    const s = spot(over);
+    return { ...s, bag: { [FILL_KEY]: encodeFill(aFill(), s, { photo: "p", look: "", cover: coverKey(s) }) } };
+  };
+
+  it("draws line 3's fills from a texture derive makes of the spots' own fills, with no uniform rows for them", () => {
+    const stage = healStage(3);
+    expect(stage.textures).toEqual([
+      { key: "uRetouchTex", kind: "atlas" },
+      { key: "uFillTex", kind: "photo" },
+      { key: "uFillOwner", kind: "dynamic", perPhoto: true, format: "rgba16f" },
+    ]);
+    const keys = stage.uniforms.map((u) => u.key);
+    expect(keys).toContain("uRetouchFill");
+    expect(keys).toContain("uFillVersion");
+    // Five rows: a stroke's start and anchor each, and the version.
+    const rows = (k: string) => stage.uniforms.filter((u) => u.key === k).reduce((n, u) => n + (u.length ?? 1), 0);
+    expect(rows("uRetouchFill") + rows("uFillVersion")).toBe(MAX_RBRUSH + 1);
+    for (const line of [1, 2] as const) {
+      expect(healStage(line).textures).toEqual([{ key: "uRetouchTex", kind: "atlas" }]);
+      expect(healStage(line).uniforms.map((u) => u.key)).not.toContain("uRetouchFill");
+    }
+  });
+
+  it("starts each filled spot's block where its row says, and none for a spot without a fill", () => {
+    const retouch = [spot(), filled({ id: "f1" }), filled({ id: "b1", shape: "brush", dabs })];
+    const values = healStage(3).derive!({ ...PARAMS, retouch }, DERIVE);
+    const c = values.uSpotC as number[];
+    expect(c[3]).toBe(0);
+    expect(c[7]).toBe(1);
+    const tex = values.uFillTex as { width: number; data: Float32Array };
+    expect(tex.width).toBe(FILL_TEX_WIDTH);
+    const rf = values.uRetouchFill as number[];
+    expect(rf[0]).toBeGreaterThan(1);
+    expect(rf.slice(1, 3)).toEqual([0.5, 0.5]);
+    expect(Array.from(tex.data.slice((rf[0] - 1) * 4, (rf[0] - 1) * 4 + 4))).toEqual([6, 5, 512, 512]);
+    expect(values.uFillVersion).toBeGreaterThan(0);
+    // The frozen lines draw no fills.
+    for (const line of [1, 2] as const) {
+      const frozen = healStage(line).derive!({ ...PARAMS, retouch }, DERIVE);
+      expect((frozen.uSpotC as number[])[7]).toBe(0);
+      expect(frozen).not.toHaveProperty("uFillTex");
+    }
+  });
+
+  it("keeps the same texture while a filled spot is dragged, so nothing is sent again but the anchor", () => {
+    const f = filled({ id: "f1" });
+    const a = healStage(3).derive!({ ...PARAMS, retouch: [f] }, DERIVE);
+    const b = healStage(3).derive!({ ...PARAMS, retouch: [{ ...f, dstX: 0.6, srcX: 0.4 }] }, DERIVE);
+    expect(b.uFillTex).toBe(a.uFillTex);
+    expect(b.uFillVersion).toBe(a.uFillVersion);
+  });
+
+  it("draws a filled spot on line 3, and every other spot as before", () => {
+    const helpers = healStage(3).helpers ?? "";
+    expect(helpers).toContain("highp int fill = int(tc.w) - 1;");
+    expect(helpers).toContain("highp int fill = int(rf.x) - 1;");
+    expect(helpers).toContain(`const highp int kFillTexWidth = ${FILL_TEX_WIDTH};`);
+    // A fill the open photo doesn't own draws as the spot's plain heal.
+    expect(helpers.match(/vec4 filled = fillDraw\(fill, [^;]+\);\s+if \(filled\.a > 0\.5\) \{/g)).toHaveLength(2);
+    for (const line of [1, 2] as const) expect(healStage(line).helpers).not.toContain("fillDraw");
+  });
+
+  it("reads at most sixteen texels a pixel for a fill, against a heal spot's 161", () => {
+    // The photo's owner key, three of the block's head, four offsets, four
+    // shade cells and at most four copies. A circle heal reads 2 × 16 × 5
+    // texels for its membrane plus its copy.
+    const helpers = healStage(3).helpers ?? "";
+    const body = (name: string) => {
+      const start = helpers.indexOf(`${name}(`);
+      const open = helpers.indexOf("{", start);
+      let depth = 0;
+      for (let i = open; i < helpers.length; i++) {
+        if (helpers[i] === "{") depth++;
+        if (helpers[i] === "}" && --depth === 0) return helpers.slice(open, i + 1);
+      }
+      throw new Error(`no ${name}`);
+    };
+    const count = (text: string, call: string) => (text.match(new RegExp(`\\b${call}\\(`, "g")) ?? []).length;
+    expect(count(body("vec4 fillTexel"), "texelFetch")).toBe(1);
+    expect(count(body("vec2 fillOffset"), "fillTexel")).toBe(1);
+    expect(count(body("vec3 fillTap"), "textureLod")).toBe(1);
+    expect(count(body("vec2 fillOwner"), "texelFetch")).toBe(1);
+    const draw = body("vec4 fillDraw");
+    expect(count(draw, "textureLod") + count(draw, "texture") + count(draw, "texelFetch")).toBe(0);
+    const reads = count(draw, "fillTexel") + count(draw, "fillOffset") + count(draw, "fillTap") + count(draw, "fillOwner");
+    expect(reads).toBeLessThanOrEqual(16);
+  });
+});
+
 describe("the panel", () => {
   const button = (name: string) => screen.getByRole("button", { name });
   const modes = () => {
@@ -196,11 +321,12 @@ describe("the panel", () => {
     expect(screen.queryByText(/resample/)).toBeNull();
   });
 
-  it("picks heal or clone from the kit's segmented control, holding the mode in use", () => {
+  it("picks heal, clone or fill from the kit's segmented control, holding the mode in use", () => {
     render(<HealPanel />);
     expect(within(modes()).getAllByRole("button").map((b) => [b.textContent, b.dataset.active])).toEqual([
       ["Heal", "true"],
       ["Clone", undefined],
+      ["Fill", undefined],
     ]);
     fireEvent.click(mode("Clone"));
     expect(healTool().mode).toBe("clone");
@@ -698,7 +824,9 @@ describe("a new source", () => {
       data.fill(110 + (((h ^ (h >>> 16)) >>> 0) % 40), i * 4, i * 4 + 3);
       data[i * 4 + 3] = 255;
     }
-    rig.showSource({ data, width: size, height: size });
+    const image = { data, width: size, height: size };
+    rig.showSource(image);
+    return image;
   }
   const press = () => act(() => rig.keybindings.find((k) => k.id === NEW_SOURCE_ACTION)!.handler());
   const at = () => {
@@ -816,5 +944,285 @@ describe("a new source", () => {
     rig.rebind(NEW_SOURCE_ACTION, "");
     act(() => setHealTool({ preview: false }));
     expect(screen.getByRole("button", { name: "New source" }).title).toBe("Try another source for this spot");
+  });
+});
+
+describe("filling from surroundings", () => {
+  const canvas = () => document.querySelector("[data-heal-canvas]") as HTMLElement;
+  const fillFor = (id: string) => {
+    const s = params().retouch.find((o) => o.id === id);
+    return s ? decodeFill(s.bag?.[FILL_KEY], s) : null;
+  };
+  const commits = () => rig.calls.filter((c) => "commitEdit" in c);
+  const mode = (name: string) =>
+    within(document.querySelector<HTMLElement>("[data-segmented]")!).getByRole("button", { name });
+  // Grainy sky over grainy rock.
+  function layered(size = 128) {
+    const data = new Uint8ClampedArray(size * size * 4);
+    for (let i = 0; i < size * size; i++) {
+      let h = Math.imul(i, 374761393);
+      h = Math.imul(h ^ (h >>> 13), 1274126177);
+      const grain = ((h ^ (h >>> 16)) >>> 0) % 20;
+      data.fill((Math.floor(i / size) < size / 2 ? 190 : 60) + grain, i * 4, i * 4 + 3);
+      data[i * 4 + 3] = 255;
+    }
+    const image = { data, width: size, height: size };
+    rig.showSource(image);
+    return image;
+  }
+  function click(clientX: number, clientY: number) {
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX, clientY });
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX, clientY });
+  }
+  const filled = (id: string) => waitFor(() => expect(fillFor(id)).not.toBeNull());
+
+  it("offers Fill beside Heal and Clone, explained in its tooltip", () => {
+    render(<HealPanel />);
+    expect(within(document.querySelector<HTMLElement>("[data-segmented]")!).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Heal",
+      "Clone",
+      "Fill",
+    ]);
+    expect(mode("Fill").title).toMatch(/several/);
+    fireEvent.click(mode("Fill"));
+    expect(healTool().mode).toBe("fill");
+  });
+
+  it("adds the spot at once, then files its cheapest fill on it as a step of its own", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    click(500, 500);
+    const [made] = params().retouch;
+    expect(made.mode).toBe("heal");
+    // Released: the spot heals from one source until its fill is in.
+    expect(fillFor(made.id)).toBeNull();
+    expect(commits()).toEqual([{ commitEdit: "Retouch" }]);
+    await filled(made.id);
+    expect(rig.calls.some((c) => "setDynParam" in c)).toBe(false);
+    expect(commits()).toEqual([{ commitEdit: "Retouch" }, { commitEdit: "Fill Spot" }]);
+  });
+
+  it("says Filling in the panel while a fill is worked out", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<><HealCanvas rect={RECT} /><HealPanel /></>);
+    act(() => click(500, 500));
+    expect(screen.getByText("Filling…")).toBeTruthy();
+    await filled(params().retouch[0].id);
+    expect(screen.queryByText("Filling…")).toBeNull();
+  });
+
+  it("lets a fill go whose spot was undone, or moved, before it came in", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    click(300, 500);
+    const [first] = params().retouch;
+    // Undone at once: the spot is gone when its fill comes in.
+    act(() => setParams({ retouch: [] }));
+    click(700, 500);
+    const [second] = params().retouch;
+    // Moved at once: it covers something else when its fill comes in.
+    act(() => setParams({ retouch: [{ ...second, dstY: 0.3 }] }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(params().retouch.find((s) => s.id === first.id)).toBeUndefined();
+    expect(fillFor(second.id)).toBeNull();
+    expect(commits().filter((c) => c.commitEdit === "Fill Spot")).toHaveLength(0);
+  });
+
+  it("names a filled spot's row Fill and shows Fill as its mode", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<><HealCanvas rect={RECT} /><HealPanel /></>);
+    click(500, 500);
+    await filled(params().retouch[0].id);
+    expect(screen.getByRole("button", { name: "Fill 1" })).toBeTruthy();
+    expect(mode("Fill").dataset.active).toBe("true");
+  });
+
+  it("turns a selected spot into a fill once it is in, and back at once, a step each", async () => {
+    layered();
+    setParams({ retouch: [spot({ mode: "clone" })] });
+    setHealTool({ selectedSpotId: "s1" });
+    render(<HealPanel />);
+    fireEvent.click(mode("Fill"));
+    await filled("s1");
+    expect(params().retouch[0].mode).toBe("heal");
+    fireEvent.click(mode("Heal"));
+    expect(fillFor("s1")).toBeNull();
+    expect(params().retouch[0].bag?.[FILL_KEY]).toBeUndefined();
+    expect(commits()).toEqual([{ commitEdit: "Spot Mode" }, { commitEdit: "Spot Mode" }]);
+  });
+
+  it("fills as many spots as the photo holds", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    // Each filled before the next, whose click would otherwise land on the
+    // source ring an unfilled spot still shows.
+    for (const x of [150, 300, 450, 600, 750, 900]) {
+      click(x, 500);
+      await filled(params().retouch.at(-1)!.id);
+    }
+    expect(params().retouch).toHaveLength(6);
+  });
+
+  it("draws no source to grab for a filled spot", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    click(500, 500);
+    await filled(params().retouch[0].id);
+    const g = document.querySelector("[data-spot]")!;
+    expect(g.querySelectorAll("[stroke-dasharray]")).toHaveLength(0);
+  });
+
+  it("moves a filled spot's fill with it, and fills it again where it lands", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    click(500, 500);
+    const [made] = params().retouch;
+    await filled(made.id);
+    const before = fillFor(made.id)!;
+    fireEvent.pointerDown(canvas(), { pointerId: 1, button: 0, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(canvas(), { pointerId: 1, clientX: 500, clientY: 300 });
+    // While dragged, the fill is the same, carried with the spot.
+    const carried = fillFor(made.id)!;
+    expect(carried.mapY).toBeCloseTo(before.mapY - 0.2 * before.levelH, 6);
+    expect(Array.from(carried.offsets)).toEqual(Array.from(before.offsets));
+    fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 500, clientY: 300 });
+    await waitFor(() => expect(commits().filter((c) => c.commitEdit === "Fill Spot")).toHaveLength(2));
+    expect(commits()).toEqual([
+      { commitEdit: "Retouch" },
+      { commitEdit: "Fill Spot" },
+      { commitEdit: "Retouch" },
+      { commitEdit: "Fill Spot" },
+    ]);
+  });
+
+  it("steps a filled spot through its fills in cost order on New source, round to the first", async () => {
+    layered();
+    setHealTool({ mode: "fill" });
+    render(<HealCanvas rect={RECT} />);
+    click(500, 500);
+    const [made] = params().retouch;
+    await filled(made.id);
+    const ranked = rankedFills(spotRegion(params().retouch[0]));
+    const seeds = [fillFor(made.id)!.seed];
+    for (let i = 0; i < ranked.length; i++) {
+      const was = commits().length;
+      act(() => rig.keybindings.find((k) => k.id === NEW_SOURCE_ACTION)!.handler());
+      await waitFor(() => expect(commits().length).toBe(was + 1));
+      seeds.push(fillFor(made.id)!.seed);
+    }
+    expect(seeds).toEqual([...ranked.map((f) => f.seed), ranked[0].seed]);
+    expect(commits().at(-1)).toEqual({ commitEdit: "New Source" });
+  });
+
+  describe("made for another photo, or for the spot elsewhere", () => {
+    const stampOf = (id: string) => fillBlock(params().retouch.find((o) => o.id === id)?.bag?.[FILL_KEY])?.stamp ?? null;
+    const fillSpots = () => commits().filter((c) => c.commitEdit === "Fill Spot");
+    const settle = () => act(() => new Promise((r) => setTimeout(r, 50)));
+    // A spot carrying a fill worked out under `stamp` (the spot's own cover
+    // unless the stamp says otherwise).
+    const carrying = (stamp: Partial<FillStamp>): RetouchSpot => {
+      const s = spot({ feather: 0 });
+      const fill: HealFill = {
+        levelW: 128,
+        levelH: 128,
+        mapX: 57,
+        mapY: 57,
+        mapW: 14,
+        mapH: 14,
+        offsets: Int16Array.from({ length: 14 * 14 * 2 }, (_, i) => (i % 2 === 0 ? -20 : 0)),
+        shadeCols: 4,
+        shadeRows: 4,
+        shades: new Float32Array(48),
+        seed: 0,
+        cost: 0,
+      };
+      return { ...s, bag: { [FILL_KEY]: encodeFill(fill, s, { photo: "p", look: "", cover: coverKey(s), ...stamp }) } };
+    };
+    const lookOf = (image: { data: Uint8ClampedArray; width: number; height: number }) =>
+      imageLook(image.data, image.width, image.height);
+
+    it("fills a pasted spot again for this photo, as a step of its own, stamped with the photo, its look and the spot", async () => {
+      const image = layered();
+      setParams({ retouch: [carrying({ photo: "other", look: lookOf(image) })] });
+      await act(() => rig.develop.getState().commitEdit("Paste Settings"));
+      await waitFor(() => expect(stampOf("s1")?.photo).toBe("p"));
+      expect(stampOf("s1")).toEqual({ photo: "p", look: lookOf(image), cover: coverKey(params().retouch[0]) });
+      expect(commits()).toEqual([{ commitEdit: "Paste Settings" }, { commitEdit: "Fill Spot" }]);
+    });
+
+    it("fills the spots of a photo opened with fills from elsewhere once its own image is in", async () => {
+      const before = layered();
+      act(() => rig.develop.setState({ photoId: "q", params: { ...params(), retouch: [carrying({ look: lookOf(before) })] } }));
+      await settle();
+      // The image held is still the last photo's.
+      expect(fillSpots()).toHaveLength(0);
+      const image = layered(96);
+      await waitFor(() => expect(stampOf("s1")).toMatchObject({ photo: "q", look: lookOf(image) }));
+      expect(fillSpots()).toHaveLength(1);
+    });
+
+    it("fills again a spot whose photo now decodes to another look", async () => {
+      const image = layered();
+      const elsewhere = lookOf({ data: new Uint8ClampedArray(64 * 64 * 4).fill(128), width: 64, height: 64 });
+      setParams({ retouch: [carrying({ look: elsewhere })] });
+      await act(() => rig.develop.getState().commitEdit("Paste Settings"));
+      await waitFor(() => expect(stampOf("s1")?.look).toBe(lookOf(image)));
+    });
+
+    it("fills again a spot whose fill was worked out where it isn't", async () => {
+      layered();
+      setParams({ retouch: [carrying({ cover: "elsewhere" })] });
+      await act(() => rig.develop.getState().commitEdit("Paste Settings"));
+      await waitFor(() => expect(stampOf("s1")?.cover).toBe(coverKey(params().retouch[0])));
+    });
+
+    it("leaves alone a fill worked out here, for the spot as it is", async () => {
+      const image = layered();
+      setParams({ retouch: [carrying({ look: lookOf(image) })] });
+      await act(() => rig.develop.getState().commitEdit("Paste Settings"));
+      await settle();
+      expect(fillSpots()).toHaveLength(0);
+    });
+
+    it("waits for a commit: a spot changed live asks for nothing", async () => {
+      layered();
+      act(() => setParams({ retouch: [carrying({ photo: "other" })] }));
+      await settle();
+      expect(commits()).toEqual([]);
+      expect(stampOf("s1")?.photo).toBe("other");
+    });
+
+    it("lets a fill waiting for its photo's image go, without a word, when Heal stops", async () => {
+      layered();
+      act(() => rig.develop.setState({ photoId: "q", params: { ...params(), retouch: [spot()] } }));
+      setHealTool({ selectedSpotId: "s1" });
+      render(<HealPanel />);
+      fireEvent.click(mode("Fill"));
+      expect(screen.getByText("Filling…")).toBeTruthy();
+      act(() => deactivate());
+      await settle();
+      expect(screen.queryByText("Filling…")).toBeNull();
+      expect(rig.notices).toEqual([]);
+      expect(commits()).toEqual([]);
+    });
+
+    it("fills a pasted spot once: undone back to the pasted fill, it is left for redo", async () => {
+      layered();
+      setParams({ retouch: [carrying({ photo: "other" })] });
+      await act(() => rig.develop.getState().commitEdit("Paste Settings"));
+      await waitFor(() => expect(fillSpots()).toHaveLength(1));
+      const { history } = rig.develop.getState();
+      act(() => rig.develop.setState({ params: history[0].params, historyIndex: 0 }));
+      await settle();
+      expect(fillSpots()).toHaveLength(1);
+      expect(stampOf("s1")?.photo).toBe("other");
+    });
   });
 });

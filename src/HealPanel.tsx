@@ -13,19 +13,30 @@ import { NEW_SOURCE_ACTION, newSource } from "./new-source";
 import { removeSpot, setHealTool, setSpotSetting, updateSpot, useHealTool } from "./state";
 import { MAX_RBRUSH, MAX_SPOTS } from "./stages";
 import { cls } from "./styles";
+import { fillOf, fillSpot, refillIfSized, setFill, useFillPending } from "./fills";
+
+// How long a fill is worked out before the panel says so.
+const FILLING_DELAY_MS = 150;
 
 const MODES = [
-  { value: "heal", label: "Heal" },
-  { value: "clone", label: "Clone" },
+  { value: "heal", label: "Heal", title: "Blend a copy of one part of the photo into the spot" },
+  { value: "clone", label: "Clone", title: "Copy one part of the photo over the spot as it is" },
+  {
+    value: "fill",
+    label: "Fill",
+    title: "Fill the spot from several parts of the photo round it, for a spot no single source matches",
+  },
 ] as const;
 
 export function HealPanel() {
   const { Panel, Slider } = api.components;
-  const { Button, List, ListRow, Section, SegmentedControl, Stack } = api.ui;
+  const { Button, List, ListRow, LoadingDots, Section, SegmentedControl, Stack } = api.ui;
   const useDevelopStore = api.stores.useDevelopStore;
   const spots = useDevelopStore((s) => s.params.retouch);
   const commitEdit = useDevelopStore((s) => s.commitEdit);
   const active = api.develop.useCanvasToolHeld();
+  // A fill being worked out, once it has taken long enough to notice.
+  const filling = api.ui.useDelayedFlag(useFillPending(), FILLING_DELAY_MS);
   const tool = useHealTool();
   const brush = api.develop.brush.defaults;
 
@@ -33,7 +44,7 @@ export function HealPanel() {
   const sizeVal = Math.round((selected ? selected.radius : tool.size) * 100);
   const featherVal = selected ? selected.feather : tool.feather;
   const opacityVal = selected ? selected.opacity : tool.opacity;
-  const modeVal = selected ? selected.mode : tool.mode;
+  const modeVal = selected ? (fillOf(selected) ? "fill" : selected.mode) : tool.mode;
 
   const onSize = (v: number) => {
     setHealTool({ preview: true });
@@ -44,17 +55,25 @@ export function HealPanel() {
     setSpotSetting("feather", v);
   };
   const onOpacity = (v: number) => setSpotSetting("opacity", v);
-  const onMode = (m: "heal" | "clone") => {
+  const onMode = (m: "heal" | "clone" | "fill") => {
     if (selected) {
+      if (m === "fill") {
+        // Commits when the fill is in.
+        void fillSpot(selected, "Spot Mode", undefined, { mode: "heal" });
+        return;
+      }
+      setFill(selected, null);
       updateSpot(selected.id, { mode: m });
       void commitEdit("Spot Mode");
     } else {
       setHealTool({ mode: m });
     }
   };
-  const endPreview = (label: string) => () => {
+  const endPreview = (setting: "size" | "feather", label: string) => () => {
     setHealTool({ preview: false });
-    if (selected) void commitEdit(label);
+    if (!selected) return;
+    void commitEdit(label);
+    refillIfSized(selected.id, setting);
   };
 
   const newSourceKey = api.keybindings.getBinding(NEW_SOURCE_ACTION);
@@ -84,7 +103,7 @@ export function HealPanel() {
             {active ? "Done" : "Heal"}
           </Button>
           <span className={cls.count} title={`At most ${MAX_SPOTS} spots, ${MAX_RBRUSH} of them brush strokes`}>
-            {`${spots.length}/${MAX_SPOTS} spots`}
+            {filling ? <LoadingDots label="Filling" /> : `${spots.length}/${MAX_SPOTS} spots`}
           </span>
         </div>
 
@@ -121,7 +140,7 @@ export function HealPanel() {
                 step={1}
                 defaultValue={Math.round(brush.size * 100)}
                 onChange={onSize}
-                onCommit={endPreview("Spot Size")}
+                onCommit={endPreview("size", "Spot Size")}
               />
               <Slider
                 label="Feather"
@@ -131,7 +150,7 @@ export function HealPanel() {
                 step={1}
                 defaultValue={Math.round(brush.feather * 100)}
                 onChange={onFeather}
-                onCommit={endPreview("Spot Feather")}
+                onCommit={endPreview("feather", "Spot Feather")}
               />
               <Slider
                 label="Opacity"
@@ -153,7 +172,7 @@ export function HealPanel() {
           <List ariaLabel="Spots">
             {spots.map((s, i) => {
               const visible = s.visible !== false;
-              const name = `${s.mode === "clone" ? "Clone" : "Heal"} ${i + 1}`;
+              const name = `${fillOf(s) ? "Fill" : s.mode === "clone" ? "Clone" : "Heal"} ${i + 1}`;
               return (
                 <ListRow
                   key={s.id}

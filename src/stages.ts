@@ -12,12 +12,20 @@
 // stand-in returns the source as it is.
 
 import type { ProcessingStageContribution, RetouchSpot, UniformDeclaration } from "./safelight";
+import { FILL_HEAD_TEXELS, FILL_TEX_WIDTH, fillBlock, fillTexture } from "./fill-data";
+import { FILL_SHADE_CELL } from "./heal-fill";
 
 /** A release line: the process version its stage text was written for, and
  *  the extension's major version. */
 export type Line = 1 | 2 | 3;
 
 export const STAGE_ID = "safelight.heal.retouch";
+
+/** The key, in a spot's bag, of its fill (fill-data.ts). */
+export const FILL_KEY = `${STAGE_ID}.fill`;
+
+/** The per-photo texture holding the owner key of the photo drawn (fill-data.ts). */
+export const FILL_OWNER_TEXTURE = "uFillOwner";
 
 /** Heal's spots: declarations only, at the retouch anchor, for main()'s
  *  `src = applyRetouch(srcUv, src);` and the patch pass. Line 1 clips a heal's
@@ -181,6 +189,86 @@ vec3 healShift(vec3 s, vec3 corr) {
   return uLinear ? healDecode(healEncode(s) + corr) : clamp(s + corr, 0.0, 1.0);
 }
 
+// ---- Fill from surroundings (heal-fill.ts, laid out as fill-data.ts) --------
+// A spot whose fill starts at a block of uFillTex draws from it: per pixel of
+// a map laid over the spot, the offset its copy comes from (blended between
+// the four map pixels about it, a place two share read once), and a colour
+// shift blended between coarse cells. It draws only on the photo it was
+// worked out for, whose owner key uFillOwner holds; elsewhere the spot heals
+// from its one source.
+const highp int kFillTexWidth = ${FILL_TEX_WIDTH};
+const highp int kFillHead = ${FILL_HEAD_TEXELS};
+const float kFillShadeCell = ${FILL_SHADE_CELL.toFixed(1)};
+
+vec4 fillTexel(highp int i) {
+  return texelFetch(uFillTex, ivec2(i - (i / kFillTexWidth) * kFillTexWidth, i / kFillTexWidth), 0);
+}
+
+// Map pixel (x, y), clamped to the map: its copy's offset, level pixels.
+vec2 fillOffset(highp int base, highp int w, highp int h, highp int x, highp int y) {
+  highp int i = clamp(y, 0, h - 1) * w + clamp(x, 0, w - 1);
+  vec4 t = fillTexel(base + kFillHead + i / 2);
+  return i - (i / 2) * 2 == 0 ? t.xy : t.zw;
+}
+
+vec3 fillTap(vec2 uv, vec2 offset, vec2 level) {
+  return textureLod(uImage, clamp(uv + offset / level, 0.0, 1.0), 0.0).rgb;
+}
+
+vec2 fillOwner() {
+  return texelFetch(uFillOwner, ivec2(0), 0).xy;
+}
+
+// The fill whose block starts at base, drawn at uv for a spot anchored at
+// anchor, alpha 1; alpha 0 when the photo doesn't own it.
+vec4 fillDraw(highp int base, vec2 anchor, vec2 uv) {
+  vec4 cells = fillTexel(base + 1);
+  if (any(greaterThan(abs(cells.zw - fillOwner()), vec2(0.5)))) return vec4(0.0);
+  vec4 size = fillTexel(base);
+  vec4 at = fillTexel(base + 2);
+  highp int w = int(size.x);
+  highp int h = int(size.y);
+  vec2 m = (uv - anchor) * size.zw - (at.xy + at.zw);
+  vec2 i0 = floor(m);
+  vec2 f = m - i0;
+  highp int x = int(i0.x);
+  highp int y = int(i0.y);
+  vec2 o00 = fillOffset(base, w, h, x, y);
+  vec2 o10 = fillOffset(base, w, h, x + 1, y);
+  vec2 o01 = fillOffset(base, w, h, x, y + 1);
+  vec2 o11 = fillOffset(base, w, h, x + 1, y + 1);
+  float w00 = (1.0 - f.x) * (1.0 - f.y);
+  float w10 = f.x * (1.0 - f.y);
+  float w01 = (1.0 - f.x) * f.y;
+  float w11 = f.x * f.y;
+  if (o10 == o00) { w00 += w10; w10 = 0.0; }
+  if (o01 == o00) { w00 += w01; w01 = 0.0; } else if (o01 == o10) { w10 += w01; w01 = 0.0; }
+  if (o11 == o00) { w00 += w11; w11 = 0.0; }
+  else if (o11 == o10) { w10 += w11; w11 = 0.0; }
+  else if (o11 == o01) { w01 += w11; w11 = 0.0; }
+  vec3 copy = vec3(0.0);
+  if (w00 > 0.0) copy += w00 * fillTap(uv, o00, size.zw);
+  if (w10 > 0.0) copy += w10 * fillTap(uv, o10, size.zw);
+  if (w01 > 0.0) copy += w01 * fillTap(uv, o01, size.zw);
+  if (w11 > 0.0) copy += w11 * fillTap(uv, o11, size.zw);
+  // The shade cells, one texel each after the offsets, bilinear between centres.
+  highp int shades = base + kFillHead + (w * h + 1) / 2;
+  highp int cols = int(cells.x);
+  highp int rows = int(cells.y);
+  vec2 g = (m - (kFillShadeCell - 1.0) * 0.5) / kFillShadeCell;
+  vec2 g0 = floor(g);
+  vec2 gf = g - g0;
+  highp int cx0 = clamp(int(g0.x), 0, cols - 1);
+  highp int cx1 = clamp(int(g0.x) + 1, 0, cols - 1);
+  highp int cy0 = clamp(int(g0.y), 0, rows - 1);
+  highp int cy1 = clamp(int(g0.y) + 1, 0, rows - 1);
+  vec3 shade = mix(
+    mix(fillTexel(shades + cy0 * cols + cx0).rgb, fillTexel(shades + cy0 * cols + cx1).rgb, gf.x),
+    mix(fillTexel(shades + cy1 * cols + cx0).rgb, fillTexel(shades + cy1 * cols + cx1).rgb, gf.x),
+    gf.y);
+  return vec4(healShift(copy, shade), 1.0);
+}
+
 // Closed-form gradient-domain (membrane) correction for a heal spot: the
 // boundary mismatch (destination - source) round the disc, interpolated across
 // it with softened inverse-distance weights. Both terms sample uImage, so the
@@ -238,6 +326,14 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
     if (dist >= edge) continue;
     float w = opacity * (1.0 - smoothstep(radius, edge, dist));
     if (w <= 0.0) continue;
+    highp int fill = int(tc.w) - 1;
+    if (fill >= 0) {
+      vec4 filled = fillDraw(fill, dst, uv);
+      if (filled.a > 0.5) {
+        c = mix(c, filled.rgb, w);
+        continue;
+      }
+    }
     float rx = (tc.x * dx + tc.y * dy) * tc.z;
     float ry = (-tc.y * dx + tc.x * dy) * tc.z;
     vec2 sUv = clamp(src + vec2(rx / uImageAspect, ry), 0.0, 1.0);
@@ -260,6 +356,15 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
       vec4 rd = uRetouchData[i];
       float w = cov * rd.z;
       if (w <= 0.0) continue;
+      vec4 rf = uRetouchFill[i];
+      highp int fill = int(rf.x) - 1;
+      if (fill >= 0) {
+        vec4 filled = fillDraw(fill, rf.yz, uv);
+        if (filled.a > 0.5) {
+          c = mix(c, filled.rgb, w);
+          continue;
+        }
+      }
       vec2 sUv = clamp(uv + rd.xy, 0.0, 1.0);
       vec3 tapped = textureLod(uImage, sUv, 0.0).rgb;
       c = mix(c, healShift(tapped, uRetouchTint[i].rgb), w);
@@ -305,9 +410,27 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
     { key: "uRetouchCh", glslType: "int", length: MAX_RBRUSH, size: "MAX_RBRUSH", default: [0, 0, 0, 0] },
     spotArray("uRetouchData", "MAX_RBRUSH", MAX_RBRUSH),
     { key: "uMembraneHeal", glslType: "bool", default: true },
-    ...(line === 3 ? [spotArray("uRetouchTint", "MAX_RBRUSH", MAX_RBRUSH)] : []),
+    ...(line === 3
+      ? [
+          spotArray("uRetouchTint", "MAX_RBRUSH", MAX_RBRUSH),
+          // Per stroke: its fill's start in uFillTex plus one (0 for none),
+          // and its anchor.
+          spotArray("uRetouchFill", "MAX_RBRUSH", MAX_RBRUSH),
+          // Changes with the fills, so the patched source is drawn again
+          // when only a fill does: the patch is signed by uniforms alone.
+          { key: "uFillVersion", glslType: "float", default: 0 } as const,
+        ]
+      : []),
   ],
-  textures: [{ key: "uRetouchTex", kind: "atlas" }],
+  textures: [
+    { key: "uRetouchTex", kind: "atlas" },
+    ...(line === 3
+      ? [
+          { key: "uFillTex", kind: "photo" } as const,
+          { key: FILL_OWNER_TEXTURE, kind: "dynamic", perPhoto: true, format: "rgba16f" } as const,
+        ]
+      : []),
+  ],
   patch: { active: ["uSpotCount", "uRetouchCount"] },
   derive: ({ retouch }) => {
     const shown = retouch.filter((s) => s.visible !== false);
@@ -316,6 +439,9 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
       .flatMap((s) => (s.shape === "brush" && s.dabs && s.dabs.length > 0 ? [{ ...s, dabs: s.dabs }] : []))
       .slice(0, MAX_RBRUSH);
     const tint = (s: RetouchSpot, v: number | undefined) => (s.mode === "clone" ? 0 : (v ?? 0));
+    // Line 3 draws each spot's fill, filed in its bag; the frozen lines none.
+    const fills = line === 3 ? fillTexture([...circles, ...brushes].map((s) => fillBlock(s.bag?.[FILL_KEY]))) : null;
+    const startOf = (i: number) => fills?.starts[i] ?? 0;
     return {
       uSpotCount: circles.length,
       uSpotA: rowsOf(circles.map((s) => [s.dstX, s.dstY, s.srcX, s.srcY]), MAX_SPOTS),
@@ -324,7 +450,7 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
         MAX_SPOTS,
       ),
       uSpotC: rowsOf(
-        circles.map((s) => [Math.cos(s.angle ?? 0), Math.sin(s.angle ?? 0), 1 / (s.scale || 1), 0]),
+        circles.map((s, i) => [Math.cos(s.angle ?? 0), Math.sin(s.angle ?? 0), 1 / (s.scale || 1), startOf(i)]),
         MAX_SPOTS,
       ),
       uSpotTint: rowsOf(
@@ -338,11 +464,18 @@ export const healStage = (line: Line): ProcessingStageContribution => ({
         MAX_RBRUSH,
       ),
       uRetouchTex: brushes.map((s) => ({ id: s.id, dabs: s.dabs })),
-      ...(line === 3 && {
+      ...(fills && {
         uRetouchTint: rowsOf(
           brushes.map((s) => [tint(s, s.recolorR), tint(s, s.recolorG), tint(s, s.recolorB), 0]),
           MAX_RBRUSH,
         ),
+        uRetouchFill: rowsOf(
+          brushes.map((s, i) => [startOf(circles.length + i), s.dstX, s.dstY, 0]),
+          MAX_RBRUSH,
+        ),
+        // Whole numbers below 2^24, which a float uniform keeps.
+        uFillVersion: fills.texture.version % 0x1000000,
+        uFillTex: fills.texture,
       }),
     };
   },
