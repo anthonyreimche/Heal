@@ -309,7 +309,10 @@ export function HealCanvas(_props: { rect: Rect }) {
             dragRef.current = null;
             pointer.set({ dragging: false });
             removeSpot(d.id);
-            api.ui.notify({ message: `Heal draws up to ${MAX_RBRUSH} brush strokes on a photo. Delete one to paint another.`, tone: "info" });
+            api.ui.notify({
+              message: api.i18n.t("Heal draws up to {max} brush strokes on a photo. Delete one to paint another.", { max: MAX_RBRUSH }),
+              tone: "info",
+            });
             break;
           }
           d.dabs.push({ x: cur.x, y: cur.y, radius: t.size, erase: false, feather: t.feather / 100 });

@@ -204,7 +204,10 @@ async function fillWhenIn(s: RetouchSpot, label: string, after: HealFill | undef
     fills = await fillsFor(now);
   } catch (e) {
     if (e === LET_GO) return false;
-    api.ui.notify({ message: `Heal couldn't fill this spot: ${e instanceof Error ? e.message : String(e)}`, tone: "warning" });
+    api.ui.notify({
+      message: api.i18n.t("Heal couldn't fill this spot: {error}", { error: e instanceof Error ? e.message : String(e) }),
+      tone: "warning",
+    });
     return false;
   } finally {
     pending.delete(s.id);
@@ -213,7 +216,7 @@ async function fillWhenIn(s: RetouchSpot, label: string, after: HealFill | undef
   const now = current();
   if (!now || coverOf(now) !== key) return false;
   if (fills.length === 0) {
-    api.ui.notify({ message: "Nothing in reach to fill this spot from.", tone: "info" });
+    api.ui.notify({ message: api.i18n.t("Nothing in reach to fill this spot from."), tone: "info" });
     return false;
   }
   const at = after ? fills.findIndex((f) => f.seed === after.seed) : -1;

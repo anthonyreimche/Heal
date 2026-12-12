@@ -43,6 +43,10 @@ id (`core.retouch`), so layouts saved before then keep it where it was. While
 Heal is off or uninstalled, photos show without their spots, and Develop says
 so for photos that had them.
 
+## Languages
+
+From 3.2.0, on Safelight 3.2.11 or newer, the panel, its notices and the New heal source shortcut's name follow Safelight's language: English, French, German, Simplified Chinese and Traditional Chinese. The translations are in `locales/`, keyed by the English text. Undo's step names stay in English, because they are saved with the edit.
+
 ## Development
 
 ```bash

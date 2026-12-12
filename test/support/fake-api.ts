@@ -101,7 +101,7 @@ export type FakeUIState = { activeModule: ModuleId };
 /** The members of SafelightAPI this fake implements, typed against the real thing. */
 type FakeMembers = Pick<
   SafelightAPI,
-  "version" | "extensionId" | "react" | "registerPanel" | "registerProcessingStage" | "registerStylesheet" | "registerKeybinding" | "setStageTextureProvider"
+  "version" | "extensionId" | "react" | "registerPanel" | "registerProcessingStage" | "registerStylesheet" | "registerKeybinding" | "setStageTextureProvider" | "i18n"
 > & {
   components: Pick<SafelightAPI["components"], "Panel" | "Slider">;
   stores: { useDevelopStore: AppStore<FakeDevelopState>; useUIStore: AppStore<FakeUIState> };
@@ -221,7 +221,13 @@ export interface Rig {
   /** Bind action `id` to `combo`, as a rebind in Preferences would. */
   rebind(id: string, combo: string): void;
   ui: AppStore<FakeUIState>;
+  /** Every key the extension asked api.i18n for, in any language. */
+  asked: Set<string>;
 }
+
+/** Fills `{name}` placeholders the way core does; plural forms aren't needed here. */
+const fill = (text: string, values?: Readonly<Record<string, string | number>>): string =>
+  text.replace(/\{(\w+)\}/g, (token, name: string) => (values?.[name] === undefined ? token : String(values[name])));
 
 function Button({ active, variant: _variant, size: _size, full: _full, type = "button", children, ...rest }: ButtonProps) {
   return React.createElement("button", { ...rest, type, "data-active": active ? "true" : undefined }, children);
@@ -278,7 +284,14 @@ export function fakeApi({
   params = {} as Partial<DevelopParams>,
   source = null as SourcePixels | null,
   brushDefaults = BRUSH_DEFAULTS,
+  language = "en",
+  messages = {} as Record<string, string>,
 } = {}): Rig {
+  const asked = new Set<string>();
+  const t = (key: string, values?: Readonly<Record<string, string | number>>): string => {
+    asked.add(key);
+    return fill(messages[key] ?? key, values);
+  };
   const calls: DevelopCall[] = [];
   const panels: PanelContribution[] = [];
   const stages: ProcessingStageContribution[] = [];
@@ -369,6 +382,13 @@ export function fakeApi({
     keybindings: {
       getBinding: (id) => rebinds.get(id) ?? keybindings.find((k) => k.id === id)?.defaultCombo ?? "",
     },
+    i18n: {
+      t,
+      useT: () => t,
+      language: () => language,
+      useLanguage: () => language,
+      onChange: () => () => {},
+    },
     components: { Panel, Slider },
     stores: { useDevelopStore: develop, useUIStore: ui },
     develop: {
@@ -441,5 +461,6 @@ export function fakeApi({
     keybindings,
     rebind: (id, combo) => void rebinds.set(id, combo),
     ui,
+    asked,
   };
 }

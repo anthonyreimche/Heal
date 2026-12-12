@@ -257,19 +257,19 @@ function D(e) {
 	let a = Math.max(t, n), o = new Float64Array(a), s = new Float64Array(a), c = new Float64Array(a + 1), l = new Int32Array(a);
 	for (let e = 0; e < t; e++) {
 		for (let r = 0; r < n; r++) o[r] = i[r * t + e];
-		O(o, n, s, l, c);
+		re(o, n, s, l, c);
 		for (let r = 0; r < n; r++) i[r * t + e] = s[r];
 	}
 	for (let e = 0; e < n; e++) {
 		for (let n = 0; n < t; n++) o[n] = i[e * t + n];
-		O(o, t, s, l, c);
+		re(o, t, s, l, c);
 		for (let n = 0; n < t; n++) i[e * t + n] = s[n];
 	}
 	let u = new Float32Array(t * n);
 	for (let e = 0; e < u.length; e++) u[e] = Math.sqrt(i[e]);
 	return u;
 }
-function O(e, t, n, r, i) {
+function re(e, t, n, r, i) {
 	let a = 0;
 	r[0] = 0, i[0] = -Infinity, i[1] = Infinity;
 	for (let n = 1; n < t; n++) {
@@ -284,7 +284,7 @@ function O(e, t, n, r, i) {
 		n[o] = t * t + e[r[a]];
 	}
 }
-function re(e, t, n, r) {
+function O(e, t, n, r) {
 	if (n <= r) return !0;
 	let i = Math.imul(e, 668265261) ^ Math.imul(t, 374761393);
 	return i = Math.imul(i ^ i >>> 15, 2246822507), i ^= i >>> 13, (i >>> 0) / 4294967296 < r / n;
@@ -335,10 +335,10 @@ var ie = () => ({
 	minDy: Infinity,
 	maxDy: -Infinity
 });
-function ae(e, t, n) {
+function M(e, t, n) {
 	e.minDx = Math.min(e.minDx, t), e.maxDx = Math.max(e.maxDx, t), e.minDy = Math.min(e.minDy, n), e.maxDy = Math.max(e.maxDy, n);
 }
-function M(e, t, n) {
+function N(e, t, n) {
 	let r = Math.max(c, S(e) * n), i = e.kind === "circle" ? ee(e, t, n, r) : te(e.dabs, t, n, r);
 	if (!i) return null;
 	let a = D(i), o = 0, s = 0;
@@ -347,12 +347,12 @@ function M(e, t, n) {
 	let d = s + r, f = 0;
 	for (let e = 0; e < i.cls.length; e++) i.cls[e] !== g && a[e] <= d && f++;
 	if (f === 0) return null;
-	let p = x(e), _ = p.x * t - .5, v = p.y * n - .5, y = [], b = [], C = [], w = [], T = ie(), E = ie(), ne = ie(), O = 0, A = 0, j = 0;
+	let p = x(e), _ = p.x * t - .5, v = p.y * n - .5, y = [], b = [], C = [], w = [], T = ie(), E = ie(), ne = ie(), re = 0, A = 0, j = 0;
 	for (let e = 0; e < i.h; e++) for (let t = 0; t < i.w; t++) {
 		let n = e * i.w + t, r = i.cls[n], s = r !== g && a[n] <= d;
 		if (r === m && !s) continue;
 		let c = i.x0 + t, p = i.y0 + e, h = c - _, x = p - v, S = Math.hypot(h, x);
-		ae(T, h, x), O = Math.max(O, S), r !== m && (w.push(c, p), ae(E, h, x), A = Math.max(A, S)), r === g && (ae(ne, h, x), j = Math.max(j, S), re(c, p, o, u) && y.push(c, p)), s && re(c, p, f, l) && (b.push(c, p), C.push(1 - a[n] / (d + 1)));
+		M(T, h, x), re = Math.max(re, S), r !== m && (w.push(c, p), M(E, h, x), A = Math.max(A, S)), r === g && (M(ne, h, x), j = Math.max(j, S), O(c, p, o, u) && y.push(c, p)), s && O(c, p, f, l) && (b.push(c, p), C.push(1 - a[n] / (d + 1)));
 	}
 	return y.length === 0 || b.length === 0 ? null : {
 		ax: _,
@@ -367,7 +367,7 @@ function M(e, t, n) {
 		bounds: T,
 		copiedBounds: E,
 		interiorBounds: ne,
-		reach: O,
+		reach: re,
 		copiedReach: A,
 		interiorReach: j,
 		distToInterior: (e, t) => {
@@ -378,13 +378,13 @@ function M(e, t, n) {
 }
 //#endregion
 //#region src/heal-source.ts
-var N = null, P = 0, F = 0, I = null, L = null;
-function oe(e, t, n) {
-	N = e, P = t, F = n;
+var P = null, F = 0, I = 0, L = null, R = null;
+function ae(e, t, n) {
+	P = e, F = t, I = n;
 	let i = t > 0 && n > 0;
-	I = i ? new r(R(e), t, n) : null, L = i ? new r(e, t, n) : null;
+	L = i ? new r(z(e), t, n) : null, R = i ? new r(e, t, n) : null;
 }
-function R(e) {
+function z(e) {
 	let t = /* @__PURE__ */ new Float64Array(256);
 	for (let n = 0; n < e.length; n += 4) t[e[n]]++, t[e[n + 1]]++, t[e[n + 2]]++;
 	let n = e.length / 4 * 3, r = /* @__PURE__ */ new Uint8ClampedArray(256), i = 0;
@@ -393,27 +393,27 @@ function R(e) {
 	for (let t = 0; t < e.length; t += 4) a[t] = r[e[t]], a[t + 1] = r[e[t + 1]], a[t + 2] = r[e[t + 2]], a[t + 3] = 255;
 	return a;
 }
-function z(e, t) {
-	let n = Math.min(P - 1, Math.max(0, e * P - .5)), r = Math.min(F - 1, Math.max(0, t * F - .5)), i = Math.floor(n), a = Math.floor(r), o = Math.min(P - 1, i + 1), s = Math.min(F - 1, a + 1), c = n - i, l = r - a, u = (a * P + i) * 4, d = (a * P + o) * 4, f = (s * P + i) * 4, p = (s * P + o) * 4, m = [
+function B(e, t) {
+	let n = Math.min(F - 1, Math.max(0, e * F - .5)), r = Math.min(I - 1, Math.max(0, t * I - .5)), i = Math.floor(n), a = Math.floor(r), o = Math.min(F - 1, i + 1), s = Math.min(I - 1, a + 1), c = n - i, l = r - a, u = (a * F + i) * 4, d = (a * F + o) * 4, f = (s * F + i) * 4, p = (s * F + o) * 4, m = [
 		0,
 		0,
 		0
 	];
 	for (let e = 0; e < 3; e++) {
-		let t = N[u + e] + (N[d + e] - N[u + e]) * c, n = N[f + e] + (N[p + e] - N[f + e]) * c;
+		let t = P[u + e] + (P[d + e] - P[u + e]) * c, n = P[f + e] + (P[p + e] - P[f + e]) * c;
 		m[e] = t + (n - t) * l;
 	}
 	return m;
 }
-function se(e, t, n, r, i, a) {
-	if (!N || P === 0 || F === 0) return {
+function oe(e, t, n, r, i, a) {
+	if (!P || F === 0 || I === 0) return {
 		r: 0,
 		g: 0,
 		b: 0
 	};
 	let o = Math.max(i * 1.4, .01), s = 0, c = 0, l = 0, u = 0, d = 0, f = 0;
 	for (let i = 0; i < 12; i++) {
-		let p = i / 12 * Math.PI * 2, m = Math.cos(p) * o / a, h = Math.sin(p) * o, [g, _, v] = z(e + m, t + h), [y, b, x] = z(n + m, r + h);
+		let p = i / 12 * Math.PI * 2, m = Math.cos(p) * o / a, h = Math.sin(p) * o, [g, _, v] = B(e + m, t + h), [y, b, x] = B(n + m, r + h);
 		s += g, c += _, l += v, u += y, d += b, f += x;
 	}
 	let p = (e) => Math.max(-.5, Math.min(.5, e / 12 / 255));
@@ -423,21 +423,21 @@ function se(e, t, n, r, i, a) {
 		b: p(l - f)
 	};
 }
-var ce = 16;
-function B(e, t, n, r) {
+var se = 16;
+function V(e, t, n, r) {
 	let i = e.filter((e) => !e.erase);
-	if (!N || P === 0 || F === 0 || i.length === 0) return {
+	if (!P || F === 0 || I === 0 || i.length === 0) return {
 		r: 0,
 		g: 0,
 		b: 0
 	};
-	let a = (e, t) => i.some((n) => Math.hypot((e - n.x) * r, t - n.y) < n.radius), o = Math.max(1, Math.ceil(i.length / ce)), s = 0, c = 0, l = 0, u = 0, d = 0, f = 0, p = 0;
+	let a = (e, t) => i.some((n) => Math.hypot((e - n.x) * r, t - n.y) < n.radius), o = Math.max(1, Math.ceil(i.length / se)), s = 0, c = 0, l = 0, u = 0, d = 0, f = 0, p = 0;
 	for (let e = 0; e < i.length; e += o) {
 		let o = i[e], m = Math.max(o.radius * 1.4, .01);
 		for (let e = 0; e < 12; e++) {
 			let i = e / 12 * Math.PI * 2, h = o.x + Math.cos(i) * m / r, g = o.y + Math.sin(i) * m;
 			if (a(h, g)) continue;
-			let [_, v, y] = z(h, g), [b, x, S] = z(h + t, g + n);
+			let [_, v, y] = B(h, g), [b, x, S] = B(h + t, g + n);
 			c += _, l += v, u += y, d += b, f += x, p += S, s++;
 		}
 	}
@@ -453,13 +453,13 @@ function B(e, t, n, r) {
 		b: m(u - p)
 	};
 }
-var le = () => I && L ? {
-	levelled: I,
-	raw: L
-} : null, ue = () => P > 0 && F > 0 ? P / F : null, de = 2, fe = .5, pe = 1, me = 1, he = .005, ge = 2, _e = 2, ve = {
+var ce = () => L && R ? {
+	levelled: L,
+	raw: R
+} : null, le = () => F > 0 && I > 0 ? F / I : null, ue = 2, de = .5, fe = 1, pe = 1, me = .005, he = 2, ge = 2, _e = {
 	heal: .02,
 	clone: 1.5
-}, ye = 9, be = 1.5, xe = Math.log(2), Se = 25, Ce = 32, we = 2.5, Te = 12, Ee = 4, De = 4, Oe = 1.5, ke = .2, Ae = 2, je = .3, Me = 2, Ne = .4, Pe = 16, Fe = 32, V = 16, Ie = 8, Le = 10, Re = 72, ze = 64, Be = 32, Ve = 16, He = .25, Ue = 3, We = 32, Ge = [
+}, ve = 9, ye = 1.5, be = Math.log(2), xe = 25, Se = 32, Ce = 2.5, we = 12, Te = 4, Ee = 4, De = 1.5, Oe = .2, ke = 2, Ae = .3, je = 2, Me = .4, Ne = 16, Pe = 32, H = 16, Fe = 8, Ie = 10, Le = 72, Re = 64, ze = 32, Be = 16, Ve = .25, He = 3, Ue = 32, We = [
 	[-1, -1],
 	[0, -1],
 	[1, -1],
@@ -468,36 +468,36 @@ var le = () => I && L ? {
 	[-1, 1],
 	[0, 1],
 	[1, 1]
-], Ke = [
+], Ge = [
 	.85,
 	.92,
 	1.09,
 	1.18
-], qe = .3, Je = [5, 2.5], Ye = Math.PI / 4, Xe = .85, Ze = [.5, .25], Qe = 1e-6, H = /* @__PURE__ */ new Float64Array(8), U = /* @__PURE__ */ new Float64Array(2), $e = new Float64Array(Ie), et = /* @__PURE__ */ new Float64Array(24), tt = /* @__PURE__ */ new Float64Array(24), W = /* @__PURE__ */ new Float64Array(6), G = /* @__PURE__ */ new Float64Array(6), nt = /* @__PURE__ */ new Float64Array(), rt = /* @__PURE__ */ new Float64Array(), it = /* @__PURE__ */ new Float64Array();
-function at(e, t, n, r, i, a) {
+], Ke = .3, qe = [5, 2.5], Je = Math.PI / 4, Ye = .85, Xe = [.5, .25], Ze = 1e-6, U = /* @__PURE__ */ new Float64Array(8), W = /* @__PURE__ */ new Float64Array(2), Qe = new Float64Array(Fe), $e = /* @__PURE__ */ new Float64Array(24), et = /* @__PURE__ */ new Float64Array(24), G = /* @__PURE__ */ new Float64Array(6), K = /* @__PURE__ */ new Float64Array(6), tt = /* @__PURE__ */ new Float64Array(), nt = /* @__PURE__ */ new Float64Array(), rt = /* @__PURE__ */ new Float64Array();
+function it(e, t, n, r, i, a) {
 	if (a) return e[i * t + r];
 	let o = Math.min(t - 1, Math.max(0, r)), s = Math.min(n - 1, Math.max(0, i)), c = Math.floor(o), l = Math.floor(s), u = Math.min(t - 1, c + 1), d = Math.min(n - 1, l + 1), f = o - c, p = e[l * t + c] + (e[l * t + u] - e[l * t + c]) * f;
 	return p + (e[d * t + c] + (e[d * t + u] - e[d * t + c]) * f - p) * (s - l);
 }
-function ot(e, t, n, r, i) {
+function at(e, t, n, r, i) {
 	if (r) {
 		let r = (n - e.y0) * e.w + (t - e.x0);
-		H[0] = e.L[r], H[1] = e.A[r], H[2] = e.B[r], H[3] = e.gx[r], H[4] = e.gy[r], i && (H[5] = i.L[r], H[6] = i.A[r], H[7] = i.B[r]);
+		U[0] = e.L[r], U[1] = e.A[r], U[2] = e.B[r], U[3] = e.gx[r], U[4] = e.gy[r], i && (U[5] = i.L[r], U[6] = i.A[r], U[7] = i.B[r]);
 		return;
 	}
 	let a = Math.min(e.w - 1, Math.max(0, t - e.x0)), o = Math.min(e.h - 1, Math.max(0, n - e.y0)), s = Math.floor(a), c = Math.floor(o), l = Math.min(e.w - 1, s + 1), u = Math.min(e.h - 1, c + 1), d = a - s, f = o - c, p = c * e.w + s, m = c * e.w + l, h = u * e.w + s, g = u * e.w + l, _ = (1 - d) * (1 - f), v = d * (1 - f), y = (1 - d) * f, b = d * f, x = (e) => e[p] * _ + e[m] * v + e[h] * y + e[g] * b;
-	H[0] = x(e.L), H[1] = x(e.A), H[2] = x(e.B), H[3] = x(e.gx), H[4] = x(e.gy), i && (H[5] = x(i.L), H[6] = x(i.A), H[7] = x(i.B));
+	U[0] = x(e.L), U[1] = x(e.A), U[2] = x(e.B), U[3] = x(e.gx), U[4] = x(e.gy), i && (U[5] = x(i.L), U[6] = x(i.A), U[7] = x(i.B));
 }
-function st(e, t, n, r, i, a) {
+function ot(e, t, n, r, i, a) {
 	if (t.angle === 0 && t.scale === 1) {
-		U[0] = i + t.tx, U[1] = a + t.ty;
+		W[0] = i + t.tx, W[1] = a + t.ty;
 		return;
 	}
 	let o = i - e.ax, s = a - e.ay, c = 1 / t.scale;
-	U[0] = e.ax + t.tx + (n * o + r * s) * c, U[1] = e.ay + t.ty + (-r * o + n * s) * c;
+	W[0] = e.ax + t.tx + (n * o + r * s) * c, W[1] = e.ay + t.ty + (-r * o + n * s) * c;
 }
-function ct(e, t, n, r) {
-	let { rr: i } = e, a = i.ax + t.tx, o = i.ay + t.ty, s = e.w - 1 + Qe, c = e.h - 1 + Qe;
+function st(e, t, n, r) {
+	let { rr: i } = e, a = i.ax + t.tx, o = i.ay + t.ty, s = e.w - 1 + Ze, c = e.h - 1 + Ze;
 	if (n) {
 		let e = r ? i.copiedBounds : i.bounds;
 		return a + e.minDx >= -1e-6 && a + e.maxDx <= s && o + e.minDy >= -1e-6 && o + e.maxDy <= c;
@@ -505,7 +505,7 @@ function ct(e, t, n, r) {
 	let l = (r ? i.copiedReach : i.reach) / t.scale;
 	return a - l >= -1e-6 && a + l <= s && o - l >= -1e-6 && o + l <= c;
 }
-function lt(e, t, n) {
+function ct(e, t, n) {
 	let { rr: r } = e;
 	if (Math.hypot(t.tx, t.ty) > r.interiorReach + r.copiedReach / t.scale + 2) return !1;
 	if (n) {
@@ -513,121 +513,121 @@ function lt(e, t, n) {
 		return t.tx + e.maxDx < n.minDx - 1 || t.tx + e.minDx > n.maxDx + 1 || t.ty + e.maxDy < n.minDy - 1 || t.ty + e.minDy > n.maxDy + 1 ? !1 : A(r.copiedRuns, r.interiorRuns, Math.round(t.tx), Math.round(t.ty));
 	}
 	let i = Math.cos(t.angle), a = Math.sin(t.angle), o = 1 + Math.SQRT1_2;
-	for (let e = 0; e < r.copied.length; e += 2) if (st(r, t, i, a, r.copied[e], r.copied[e + 1]), r.distToInterior(U[0], U[1]) < o) return !0;
+	for (let e = 0; e < r.copied.length; e += 2) if (ot(r, t, i, a, r.copied[e], r.copied[e + 1]), r.distToInterior(W[0], W[1]) < o) return !0;
 	return !1;
 }
-function ut(e, t, n) {
-	return Math.max(0, Math.log((e + ye) / (t + ye)) - Math.log(n));
+function lt(e, t, n) {
+	return Math.max(0, Math.log((e + ve) / (t + ve)) - Math.log(n));
 }
-function dt(e, t, n, r) {
-	let i = Math.max(0, (r - ke) / .8), a = (De / be) ** i;
-	return ut(e, t, be * a) + ut(e, n, Oe * a);
+function ut(e, t, n, r) {
+	let i = Math.max(0, (r - Oe) / .8), a = (Ee / ye) ** i;
+	return lt(e, t, ye * a) + lt(e, n, De * a);
 }
-function ft(e, t, n, r, i) {
+function dt(e, t, n, r, i) {
 	let { rr: a, crop: o } = e, s = t.angle === 0 && t.scale === 1;
-	if (!ct(e, t, s, i) || lt(e, t, s)) return Infinity;
+	if (!st(e, t, s, i) || ct(e, t, s)) return Infinity;
 	let c = Math.cos(t.angle), l = Math.sin(t.angle), u = 1 / t.scale, d = e.w - 1, f = e.h - 1;
-	$e.fill(0), et.fill(0), tt.fill(0);
+	Qe.fill(0), $e.fill(0), et.fill(0);
 	let p = 0, m = 0, h = 0, g = 0, _ = 0, v = 0, y = 0, b = 0, x = 0, S = 0, C = 0, w = 0, T = 0, E = 0, ee = 0, te = 0, ne = 0, D = e.fine.length;
-	nt.length < D && (nt = new Float64Array(D), rt = new Float64Array(D), it = new Float64Array(D)), nt.fill(0), rt.fill(0), it.fill(0);
-	let O = 0, re = a.band.length / 2;
-	for (let r = 0; r < re; r += n) {
+	tt.length < D && (tt = new Float64Array(D), nt = new Float64Array(D), rt = new Float64Array(D)), tt.fill(0), nt.fill(0), rt.fill(0);
+	let re = 0, O = a.band.length / 2;
+	for (let r = 0; r < O; r += n) {
 		let n = e.bandWeight[r];
 		if (n === 0) continue;
-		st(a, t, c, l, a.band[2 * r], a.band[2 * r + 1]);
-		let re = U[0], k = U[1];
-		if (i && (re < 0 || k < 0 || re > d || k > f)) continue;
-		ot(o, re, k, s, e.raw);
+		ot(a, t, c, l, a.band[2 * r], a.band[2 * r + 1]);
+		let O = W[0], k = W[1];
+		if (i && (O < 0 || k < 0 || O > d || k > f)) continue;
+		at(o, O, k, s, e.raw);
 		for (let t = 0; t < D; t++) {
-			let i = e.destFine[r * D + t], a = at(e.fine[t], e.w, e.h, re, k, s);
-			nt[t] += n * i, rt[t] += n * a, O += n * Math.max(0, Math.abs(a - i) - xe);
+			let i = e.destFine[r * D + t], a = it(e.fine[t], e.w, e.h, O, k, s);
+			tt[t] += n * i, nt[t] += n * a, re += n * Math.max(0, Math.abs(a - i) - be);
 		}
-		let A = 8 * r, j = e.dest[A], ie = e.dest[A + 1], ae = e.dest[A + 2], M = e.dest[A + 3], N = e.dest[A + 4], P = H[0], F = H[1], I = H[2], L = (c * H[3] - l * H[4]) * u, oe = (l * H[3] + c * H[4]) * u;
-		p += n, v += n * j, y += n * ie, b += n * ae, x += n * P, S += n * F, C += n * I, w += n * e.dest[A + 5], T += n * e.dest[A + 6], E += n * e.dest[A + 7], ee += n * H[5], te += n * H[6], ne += n * H[7], _ += n * (P * P + F * F + I * I), m += n * (M * M + N * N), h += n * (L * L + oe * oe), g += n * (M * L + N * oe);
-		let R = e.sector[r];
-		$e[R] += n, et[3 * R] += n * j, et[3 * R + 1] += n * ie, et[3 * R + 2] += n * ae, tt[3 * R] += n * P, tt[3 * R + 1] += n * F, tt[3 * R + 2] += n * I;
+		let A = 8 * r, j = e.dest[A], ie = e.dest[A + 1], M = e.dest[A + 2], N = e.dest[A + 3], P = e.dest[A + 4], F = U[0], I = U[1], L = U[2], R = (c * U[3] - l * U[4]) * u, ae = (l * U[3] + c * U[4]) * u;
+		p += n, v += n * j, y += n * ie, b += n * M, x += n * F, S += n * I, C += n * L, w += n * e.dest[A + 5], T += n * e.dest[A + 6], E += n * e.dest[A + 7], ee += n * U[5], te += n * U[6], ne += n * U[7], _ += n * (F * F + I * I + L * L), m += n * (N * N + P * P), h += n * (R * R + ae * ae), g += n * (N * R + P * ae);
+		let z = e.sector[r];
+		Qe[z] += n, $e[3 * z] += n * j, $e[3 * z + 1] += n * ie, $e[3 * z + 2] += n * M, et[3 * z] += n * F, et[3 * z + 1] += n * I, et[3 * z + 2] += n * L;
 	}
 	if (p <= 0) return Infinity;
-	W[0] = v / p, W[1] = y / p, W[2] = b / p, W[3] = x / p, W[4] = S / p, W[5] = C / p, G[0] = w / p, G[1] = T / p, G[2] = E / p, G[3] = ee / p, G[4] = te / p, G[5] = ne / p;
-	let k = m / p, A = h / p, j = m > 1e-9 && h > 1e-9 ? g / Math.sqrt(m * h) : 0, ie = k / (k + ye) * (1 - j), ae = 0, M = 0, N = 0;
-	for (let e = 0; e < Ie; e++) {
-		let t = $e[e];
+	G[0] = v / p, G[1] = y / p, G[2] = b / p, G[3] = x / p, G[4] = S / p, G[5] = C / p, K[0] = w / p, K[1] = T / p, K[2] = E / p, K[3] = ee / p, K[4] = te / p, K[5] = ne / p;
+	let k = m / p, A = h / p, j = m > 1e-9 && h > 1e-9 ? g / Math.sqrt(m * h) : 0, ie = k / (k + ve) * (1 - j), M = 0, N = 0, P = 0;
+	for (let e = 0; e < Fe; e++) {
+		let t = Qe[e];
 		if (!(t <= 0)) {
 			for (let n = 0; n < 3; n++) {
-				let r = et[3 * e + n] / t - W[n], i = tt[3 * e + n] / t - W[3 + n];
-				ae += t * r * r, M += t * (r - i) * (r - i);
+				let r = $e[3 * e + n] / t - G[n], i = et[3 * e + n] / t - G[3 + n];
+				M += t * r * r, N += t * (r - i) * (r - i);
 			}
-			N += t;
+			P += t;
 		}
 	}
-	let P = M / N / (ae / N + Se), F = G[0] - G[3], I = G[1] - G[4], L = G[2] - G[5], oe = Math.sqrt(F * F + I * I + L * L) / Ce, R = Math.max(0, _ / p - (W[3] * W[3] + W[4] * W[4] + W[5] * W[5])), z = we * Math.sqrt(R) + Te, se = 0, ce = 0, B = 0, le = a.interior.length / 2;
-	for (let n = 0; n < le; n += r) {
-		st(a, t, c, l, a.interior[2 * n], a.interior[2 * n + 1]), ot(o, U[0], U[1], s);
-		for (let t = 0; t < D; t++) it[t] += at(e.fine[t], e.w, e.h, U[0], U[1], s);
-		se += (H[3] * H[3] + H[4] * H[4]) * u * u;
-		let r = H[0] - W[3], i = H[1] - W[4], d = H[2] - W[5], f = Math.sqrt(r * r + i * i + d * d);
-		f > z && (ce += (f - z) / z), B++;
+	let F = N / P / (M / P + xe), I = K[0] - K[3], L = K[1] - K[4], R = K[2] - K[5], ae = Math.sqrt(I * I + L * L + R * R) / Se, z = Math.max(0, _ / p - (G[3] * G[3] + G[4] * G[4] + G[5] * G[5])), B = Ce * Math.sqrt(z) + we, oe = 0, se = 0, V = 0, ce = a.interior.length / 2;
+	for (let n = 0; n < ce; n += r) {
+		ot(a, t, c, l, a.interior[2 * n], a.interior[2 * n + 1]), at(o, W[0], W[1], s);
+		for (let t = 0; t < D; t++) rt[t] += it(e.fine[t], e.w, e.h, W[0], W[1], s);
+		oe += (U[3] * U[3] + U[4] * U[4]) * u * u;
+		let r = U[0] - G[3], i = U[1] - G[4], d = U[2] - G[5], f = Math.sqrt(r * r + i * i + d * d);
+		f > B && (se += (f - B) / B), V++;
 	}
-	let ue = B > 0 ? se / B : A, ve = Math.max(ut(A, k, be), ut(k, A, be)) + ut(k, ue, be), De = B > 0 ? Ee * ce / B : 0, Oe = dt(ue, A, k, j), ke = 0;
+	let le = V > 0 ? oe / V : A, _e = Math.max(lt(A, k, ye), lt(k, A, ye)) + lt(k, le, ye), Ee = V > 0 ? Te * se / V : 0, De = ut(le, A, k, j), Oe = 0;
 	if (D > 0) {
 		let e = 0;
 		for (let t = 0; t < D; t++) {
-			let n = Math.max(nt[t], rt[t]) / p, r = B > 0 ? it[t] / B : n;
-			e += Math.max(0, r - n - Math.log(be));
+			let n = Math.max(tt[t], nt[t]) / p, r = V > 0 ? rt[t] / V : n;
+			e += Math.max(0, r - n - Math.log(ye));
 		}
-		ke = (O / p + e) / D;
+		Oe = (re / p + e) / D;
 	}
-	let Ae = Math.hypot(t.tx, t.ty), je = Ae / a.bandPx, Me = Math.max(0, Ae - e.escapePx) / e.h;
-	return de * ie + fe * ve + pe * P + e.meanWeight * oe + me * (De + Oe) + he * je + ge * Me + _e * ke;
+	let ke = Math.hypot(t.tx, t.ty), Ae = ke / a.bandPx, je = Math.max(0, ke - e.escapePx) / e.h;
+	return ue * ie + de * _e + fe * F + e.meanWeight * ae + pe * (Ee + De) + me * Ae + he * je + ge * Oe;
 }
-var pt = (e, t, n) => {
+var ft = (e, t, n) => {
 	let r = (e, t) => Math.min(15, Math.max(0, Math.floor(e / t)));
-	return (r(e, Pe) * V + r(t + 256, Fe)) * V + r(n + 256, Fe);
+	return (r(e, Ne) * H + r(t + 256, Pe)) * H + r(n + 256, Pe);
 };
-function mt(e, t) {
-	let n = Math.floor(t / 256), r = Math.floor(t / V) % V, i = t % V, a = 0;
+function pt(e, t) {
+	let n = Math.floor(t / 256), r = Math.floor(t / H) % H, i = t % H, a = 0;
 	for (let t = -1; t <= 1; t++) for (let o = -1; o <= 1; o++) for (let s = -1; s <= 1; s++) {
 		let c = n + t, l = r + o, u = i + s;
-		c >= 0 && l >= 0 && u >= 0 && c < V && l < V && u < V && (a += e[(c * V + l) * V + u]);
+		c >= 0 && l >= 0 && u >= 0 && c < H && l < H && u < H && (a += e[(c * H + l) * H + u]);
 	}
 	return a;
 }
-function ht(e, t, n) {
-	let r = e.band.length / 2, i = e.interior.length / 2, a = new Float64Array(256 * V), o = new Float64Array(256 * V);
-	for (let n = 0; n < i; n++) ot(t, e.interior[2 * n], e.interior[2 * n + 1], !0), a[pt(H[0], H[1], H[2])] += 1 / i;
+function mt(e, t, n) {
+	let r = e.band.length / 2, i = e.interior.length / 2, a = new Float64Array(256 * H), o = new Float64Array(256 * H);
+	for (let n = 0; n < i; n++) at(t, e.interior[2 * n], e.interior[2 * n + 1], !0), a[ft(U[0], U[1], U[2])] += 1 / i;
 	let s = 0;
 	for (let t = 0; t < r; t++) s += e.bandWeight[t];
-	for (let t = 0; t < r; t++) o[pt(n[8 * t], n[8 * t + 1], n[8 * t + 2])] += e.bandWeight[t] / s;
+	for (let t = 0; t < r; t++) o[ft(n[8 * t], n[8 * t + 1], n[8 * t + 2])] += e.bandWeight[t] / s;
 	let c = new Uint8Array(a.length);
 	for (let e = 0; e < a.length; e++) {
-		let t = mt(a, e);
+		let t = pt(a, e);
 		if (t === 0) continue;
-		let n = mt(o, e);
-		n <= je && t >= Ae * n && (c[e] = 1);
+		let n = pt(o, e);
+		n <= Ae && t >= ke * n && (c[e] = 1);
 	}
 	let l = (e, n) => {
 		let r = e - t.x0, i = n - t.y0;
 		if (r < 0 || i < 0 || r >= t.w || i >= t.h) return !1;
 		let a = i * t.w + r;
-		return c[pt(t.L[a], t.A[a], t.B[a])] === 1;
+		return c[ft(t.L[a], t.A[a], t.B[a])] === 1;
 	}, u = Float32Array.from(e.bandWeight), d = s;
 	for (let t = 0; t < r; t++) {
 		let n = e.band[2 * t], r = e.band[2 * t + 1], i = !1;
-		for (let e = -2; e <= Me && !i; e++) for (let t = -2; t <= Me && !i; t++) i = l(n + t, r + e);
+		for (let e = -2; e <= je && !i; e++) for (let t = -2; t <= je && !i; t++) i = l(n + t, r + e);
 		i && (d -= u[t], u[t] = 0);
 	}
-	return d < Ne * s ? e.bandWeight : u;
+	return d < Me * s ? e.bandWeight : u;
 }
-function gt(e, t, n, r, i, a, o, s, c, l) {
+function ht(e, t, n, r, i, a, o, s, c, l) {
 	let u = e.band.length / 2, d = new Float32Array(8 * u), f = new Float32Array(u * l.length), p = new Uint8Array(u);
 	for (let i = 0; i < u; i++) {
 		let a = e.band[2 * i], o = e.band[2 * i + 1];
-		ot(t, a, o, !0, n), d.set(H, 8 * i);
+		at(t, a, o, !0, n), d.set(U, 8 * i);
 		for (let e = 0; e < l.length; e++) f[i * l.length + e] = l[e][o * r + a];
 		let s = (Math.atan2(o - e.ay, a - e.ax) + Math.PI) / (2 * Math.PI);
-		p[i] = Math.min(7, Math.floor(s * Ie));
+		p[i] = Math.min(7, Math.floor(s * Fe));
 	}
-	let m = ht(e, t, d), h = bt(e, t, m, r, i, 0, 0, !1);
+	let m = mt(e, t, d), h = yt(e, t, m, r, i, 0, 0, !1);
 	return {
 		rr: e,
 		crop: t,
@@ -636,7 +636,7 @@ function gt(e, t, n, r, i, a, o, s, c, l) {
 		h: i,
 		window: a,
 		escapePx: o,
-		meanWeight: ve[s],
+		meanWeight: _e[s],
 		rotatable: c,
 		dest: d,
 		sector: p,
@@ -647,23 +647,23 @@ function gt(e, t, n, r, i, a, o, s, c, l) {
 		destCoherence: h.coherence
 	};
 }
-function _t(e, t, n, r) {
-	let i = ft(t, n, 1, 1, r);
+function gt(e, t, n, r) {
+	let i = dt(t, n, 1, 1, r);
 	return i < e.cost ? {
 		...n,
 		cost: i
 	} : e;
 }
-function vt(e, t, n, r = 1) {
+function _t(e, t, n, r = 1) {
 	let i = {
 		...t,
-		cost: ft(e, t, 1, 1, n)
+		cost: dt(e, t, 1, 1, n)
 	};
-	for (let t = 0; t < We; t++) {
+	for (let t = 0; t < Ue; t++) {
 		let t = i;
-		for (let [a, o] of Ge) {
+		for (let [a, o] of We) {
 			let s = i.tx + a * r, c = i.ty + o * r;
-			s * s + c * c > e.window * e.window || (t = _t(t, e, {
+			s * s + c * c > e.window * e.window || (t = gt(t, e, {
 				tx: s,
 				ty: c,
 				angle: i.angle,
@@ -675,34 +675,34 @@ function vt(e, t, n, r = 1) {
 	}
 	return i;
 }
-var yt = (e) => Math.atan2(Math.sin(e), Math.cos(e));
-function bt(e, t, n, r, i, a, s, c) {
+var vt = (e) => Math.atan2(Math.sin(e), Math.cos(e));
+function yt(e, t, n, r, i, a, s, c) {
 	let l = 0, u = 0, d = 0;
 	for (let o = 0; o < e.band.length / 2; o++) {
 		let f = e.band[2 * o] + a, p = e.band[2 * o + 1] + s;
 		if (c && (f < 0 || p < 0 || f > r - 1 || p > i - 1)) continue;
-		ot(t, f, p, !0);
+		at(t, f, p, !0);
 		let m = n[o];
-		l += m * H[3] * H[3], u += m * H[3] * H[4], d += m * H[4] * H[4];
+		l += m * U[3] * U[3], u += m * U[3] * U[4], d += m * U[4] * U[4];
 	}
 	return o(l, u, d);
 }
-function xt(e, t, n) {
-	let r = bt(e.rr, e.crop, e.bandWeight, e.w, e.h, t.tx, t.ty, n);
-	if (e.destCoherence < qe || r.coherence < qe) return t;
+function bt(e, t, n) {
+	let r = yt(e.rr, e.crop, e.bandWeight, e.w, e.h, t.tx, t.ty, n);
+	if (e.destCoherence < Ke || r.coherence < Ke) return t;
 	let i = e.destTheta - r.theta, a = [i, i + Math.PI].map((e) => ({
 		tx: t.tx,
 		ty: t.ty,
-		angle: yt(e),
+		angle: vt(e),
 		scale: 1
-	})).filter((e) => Math.abs(e.angle) <= Ye);
+	})).filter((e) => Math.abs(e.angle) <= Je);
 	if (a.length === 0) return t;
-	let o = a.map((t) => ft(e, t, 1, 1, n)), s = (o.every((e) => e === Infinity) ? a : [a[o.indexOf(Math.min(...o))]]).map((t) => vt(e, t, n)).reduce((e, t) => t.cost < e.cost ? t : e);
-	for (let t of Je) {
+	let o = a.map((t) => dt(e, t, 1, 1, n)), s = (o.every((e) => e === Infinity) ? a : [a[o.indexOf(Math.min(...o))]]).map((t) => _t(e, t, n)).reduce((e, t) => t.cost < e.cost ? t : e);
+	for (let t of qe) {
 		let r = s.angle;
 		for (let i of [-t, t]) {
-			let t = yt(r + i * Math.PI / 180);
-			Math.abs(t) <= Ye && (s = _t(s, e, {
+			let t = vt(r + i * Math.PI / 180);
+			Math.abs(t) <= Je && (s = gt(s, e, {
 				tx: s.tx,
 				ty: s.ty,
 				angle: t,
@@ -710,28 +710,28 @@ function xt(e, t, n) {
 			}, n));
 		}
 	}
-	return s = vt(e, s, n), s.cost > Xe * t.cost ? t : s.angle === 0 ? s : St(e, s, n);
+	return s = _t(e, s, n), s.cost > Ye * t.cost ? t : s.angle === 0 ? s : xt(e, s, n);
+}
+function xt(e, t, n) {
+	let r = t;
+	for (let t of Xe) r = _t(e, r, n, t);
+	return r;
 }
 function St(e, t, n) {
 	let r = t;
-	for (let t of Ze) r = vt(e, r, n, t);
-	return r;
-}
-function Ct(e, t, n) {
-	let r = t;
-	for (let i of Ke) r = _t(r, e, {
+	for (let i of Ge) r = gt(r, e, {
 		tx: t.tx,
 		ty: t.ty,
 		angle: t.angle,
 		scale: i
 	}, n);
-	return r === t ? t : (r = vt(e, r, n), r.cost <= Xe * t.cost ? r : t);
+	return r === t ? t : (r = _t(e, r, n), r.cost <= Ye * t.cost ? r : t);
 }
-function wt(e, t, n) {
-	return e.destCoherence < qe ? t : Ct(e, xt(e, t, n), n);
+function Ct(e, t, n) {
+	return e.destCoherence < Ke ? t : St(e, bt(e, t, n), n);
 }
-function Tt(e, t) {
-	let { rr: n, window: r } = e, i = Math.max(1, Math.round(n.bandPx / 3), Math.ceil(2 * r / Re)), a = Math.max(1, Math.floor(n.band.length / 2 / ze)), o = Math.max(1, Math.floor(n.interior.length / 2 / Be)), s = Math.floor(r / i) * i, c = [];
+function wt(e, t) {
+	let { rr: n, window: r } = e, i = Math.max(1, Math.round(n.bandPx / 3), Math.ceil(2 * r / Le)), a = Math.max(1, Math.floor(n.band.length / 2 / Re)), o = Math.max(1, Math.floor(n.interior.length / 2 / ze)), s = Math.floor(r / i) * i, c = [];
 	for (let n = -s; n <= s; n += i) for (let l = -s; l <= s; l += i) {
 		if (l * l + n * n > r * r) continue;
 		let i = {
@@ -739,7 +739,7 @@ function Tt(e, t) {
 			ty: n,
 			angle: 0,
 			scale: 1
-		}, s = ft(e, i, a, o, t);
+		}, s = dt(e, i, a, o, t);
 		s < Infinity && c.push({
 			...i,
 			cost: s
@@ -747,44 +747,44 @@ function Tt(e, t) {
 	}
 	return c.sort((e, t) => e.cost - t.cost);
 }
-function Et(e, t, n) {
+function Tt(e, t, n) {
 	let { rr: r } = e, i = [];
-	for (let e of t) if (i.every((t) => Math.hypot(t.tx - e.tx, t.ty - e.ty) >= r.bandPx) && i.push(e), i.length === Ve) break;
+	for (let e of t) if (i.every((t) => Math.hypot(t.tx - e.tx, t.ty - e.ty) >= r.bandPx) && i.push(e), i.length === Be) break;
 	let a = null, o = /* @__PURE__ */ new Set();
 	for (let t of i) {
-		let r = vt(e, t, n), i = `${r.tx},${r.ty}`;
+		let r = _t(e, t, n), i = `${r.tx},${r.ty}`;
 		if (o.has(i)) continue;
 		o.add(i);
-		let s = e.rotatable ? wt(e, r, n) : r;
+		let s = e.rotatable ? Ct(e, r, n) : r;
 		(!a || s.cost < a.cost) && (a = s);
 	}
 	return a;
 }
-function Dt(e, t, n) {
+function Et(e, t, n) {
 	let r = j(e.interiorRuns, e.interiorRuns, 0, 0);
-	return j(e.interiorRuns, e.interiorRuns, Math.round(n.tx - t.tx), Math.round(n.ty - t.ty)) <= He * r;
+	return j(e.interiorRuns, e.interiorRuns, Math.round(n.tx - t.tx), Math.round(n.ty - t.ty)) <= Ve * r;
 }
-function Ot(e, t, n, r, i) {
+function Dt(e, t, n, r, i) {
 	let a = [n], o = 0;
 	for (let n of t) {
-		if (a.length >= r || o >= Ue * r) break;
-		if (!a.every((t) => Dt(e.rr, t, n))) continue;
+		if (a.length >= r || o >= He * r) break;
+		if (!a.every((t) => Et(e.rr, t, n))) continue;
 		o++;
-		let t = vt(e, n, i), s = e.rotatable ? wt(e, t, i) : t;
-		a.every((t) => Dt(e.rr, t, s)) && a.push(s);
+		let t = _t(e, n, i), s = e.rotatable ? Ct(e, t, i) : t;
+		a.every((t) => Et(e.rr, t, s)) && a.push(s);
 	}
 	return [n, ...a.slice(1).sort((e, t) => e.cost - t.cost)];
 }
-function kt(e, t, n) {
+function Ot(e, t, n) {
 	return [
 		e + n / 3 + t / 2,
 		e - 2 * n / 3,
 		e + n / 3 - t / 2
 	];
 }
-function At(e, t, n) {
-	ft(e, t, 1, 1, n);
-	let r = kt(G[0], G[1], G[2]), i = kt(G[3], G[4], G[5]), a = (e) => Math.max(-.5, Math.min(.5, (r[e] - i[e]) / 255));
+function kt(e, t, n) {
+	dt(e, t, 1, 1, n);
+	let r = Ot(K[0], K[1], K[2]), i = Ot(K[3], K[4], K[5]), a = (e) => Math.max(-.5, Math.min(.5, (r[e] - i[e]) / 255));
 	return {
 		x: (e.rr.ax + t.tx + .5) / e.w,
 		y: (e.rr.ay + t.ty + .5) / e.h,
@@ -795,41 +795,41 @@ function At(e, t, n) {
 		b: a(2)
 	};
 }
-function jt(e, t) {
-	return Mt(e, t, 1)[0] ?? null;
+function At(e, t) {
+	return jt(e, t, 1)[0] ?? null;
 }
-function Mt(e, t, n) {
-	if (!I || !L) return [];
-	let r = C(e, I.widths[0] / I.heights[0]), i = w(S(e), r, I.heights), o = I.widths[i], s = I.heights[i], c = M(e, o, s);
+function jt(e, t, n) {
+	if (!L || !R) return [];
+	let r = C(e, L.widths[0] / L.heights[0]), i = w(S(e), r, L.heights), o = L.widths[i], s = L.heights[i], c = N(e, o, s);
 	if (!c) return [];
-	let l = r * s + Le * c.bandPx, u = e.kind === "circle" ? c.reach / Ke[0] : 0, d = c.bounds, f = (e) => a(e.pixels(i), c.ax + Math.min(d.minDx, -u) - l - 2, c.ay + Math.min(d.minDy, -u) - l - 2, c.ax + Math.max(d.maxDx, u) + l + 2, c.ay + Math.max(d.maxDy, u) + l + 2), p = gt(c, f(I), f(L), o, s, l, r * s, t, e.kind === "circle", I.detail(i)), m = !1, h = Tt(p, m), g = Et(p, h, m);
-	return g ||= (m = !0, h = Tt(p, m), Et(p, h, m)), g ? (n > 1 ? Ot(p, h, g, n, m) : [g]).map((e) => At(p, e, m)) : [];
+	let l = r * s + Ie * c.bandPx, u = e.kind === "circle" ? c.reach / Ge[0] : 0, d = c.bounds, f = (e) => a(e.pixels(i), c.ax + Math.min(d.minDx, -u) - l - 2, c.ay + Math.min(d.minDy, -u) - l - 2, c.ax + Math.max(d.maxDx, u) + l + 2, c.ay + Math.max(d.maxDy, u) + l + 2), p = ht(c, f(L), f(R), o, s, l, r * s, t, e.kind === "circle", L.detail(i)), m = !1, h = wt(p, m), g = Tt(p, h, m);
+	return g ||= (m = !0, h = wt(p, m), Tt(p, h, m)), g ? (n > 1 ? Dt(p, h, g, n, m) : [g]).map((e) => kt(p, e, m)) : [];
 }
 //#endregion
 //#region src/fill-completion.ts
-var K = 2, Nt = 3, Pt = 6, Ft = 6, It = 3, Lt = 3, Rt = .75, zt = 1;
-function Bt(e, t = 0) {
+var q = 2, Mt = 3, Nt = 6, Pt = 6, Ft = 3, It = 3, Lt = .75, Rt = 1;
+function zt(e, t = 0) {
 	let n = [e];
-	for (; n.length < Pt;) {
+	for (; n.length < Nt;) {
 		let e = n[n.length - 1];
-		if (Vt(e) <= Nt || e.w < 20 || e.h < 20) break;
-		n.push(Ht(e));
+		if (Bt(e) <= Mt || e.w < 20 || e.h < 20) break;
+		n.push(Vt(e));
 	}
-	let r = n.length - 1, i = Jt(n[r], r + t * 7919), a = Ut(n[r]);
+	let r = n.length - 1, i = qt(n[r], r + t * 7919), a = Ht(n[r]);
 	for (;;) {
-		let e = n[r], o = r === n.length - 1 ? Ft : It;
+		let e = n[r], o = r === n.length - 1 ? Pt : Ft;
 		for (let n = 0; n < o; n++) {
-			for (let o = 0; o < Lt; o++) Xt(e, a, i, t * 7919 + r * 97 + n * 13 + o);
-			a = Zt(e, i);
+			for (let o = 0; o < It; o++) Yt(e, a, i, t * 7919 + r * 97 + n * 13 + o);
+			a = Xt(e, i);
 		}
 		if (r === 0) return {
 			image: a,
-			source: $t(e, i)
+			source: Qt(e, i)
 		};
-		r--, i = Qt(n[r], i, n[r + 1], t), a = Zt(n[r], i);
+		r--, i = Zt(n[r], i, n[r + 1], t), a = Xt(n[r], i);
 	}
 }
-function Vt(e) {
+function Bt(e) {
 	let t = new Int32Array(e.w * e.h).fill(-1), n = [];
 	for (let r = 0; r < t.length; r++) e.hole[r] || (t[r] = 0, n.push(r));
 	let r = 0;
@@ -847,7 +847,7 @@ function Vt(e) {
 	}
 	return r;
 }
-function Ht(e) {
+function Vt(e) {
 	let t = Math.floor(e.w / 2), n = Math.floor(e.h / 2), r = new Float32Array(t * n * 3), i = new Uint8Array(t * n);
 	for (let a = 0; a < n; a++) for (let n = 0; n < t; n++) {
 		let o = a * t + n, s = 0;
@@ -865,9 +865,9 @@ function Ht(e) {
 		hole: i
 	};
 }
-function Ut(e) {
+function Ht(e) {
 	let t = Float32Array.from(e.rgb), n = Uint8Array.from(e.hole, (e) => +!e), r = [];
-	for (let t = K; t < e.h - K; t++) for (let n = K; n < e.w - K; n++) Wt(e, n, t) && r.push(n, t);
+	for (let t = q; t < e.h - q; t++) for (let n = q; n < e.w - q; n++) Ut(e, n, t) && r.push(n, t);
 	if (r.length === 0) return t;
 	for (;;) {
 		let i = [];
@@ -886,9 +886,9 @@ function Ut(e) {
 			let s = i[o], c = i[o + 1], l = -1, u = Infinity;
 			for (let i = 0; i < r.length; i += 2) {
 				let a = 0, o = 0;
-				for (let l = -2; l <= K; l++) {
+				for (let l = -2; l <= q; l++) {
 					let u = c + l;
-					if (!(u < 0 || u >= e.h)) for (let c = -2; c <= K; c++) {
+					if (!(u < 0 || u >= e.h)) for (let c = -2; c <= q; c++) {
 						let d = s + c;
 						if (d < 0 || d >= e.w || !n[u * e.w + d]) continue;
 						let f = (u * e.w + d) * 3, p = ((r[i + 1] + l) * e.w + r[i] + c) * 3;
@@ -907,16 +907,16 @@ function Ut(e) {
 		}
 	}
 }
-function Wt(e, t, n) {
-	if (t < K || n < K || t >= e.w - K || n >= e.h - K) return !1;
-	for (let r = -2; r <= K; r++) for (let i = -2; i <= K; i++) if (e.hole[(n + r) * e.w + t + i]) return !1;
+function Ut(e, t, n) {
+	if (t < q || n < q || t >= e.w - q || n >= e.h - q) return !1;
+	for (let r = -2; r <= q; r++) for (let i = -2; i <= q; i++) if (e.hole[(n + r) * e.w + t + i]) return !1;
 	return !0;
 }
-function Gt(e) {
+function Wt(e) {
 	let t = [];
 	for (let n = 0; n < e.h; n++) for (let r = 0; r < e.w; r++) {
 		let i = !1;
-		for (let t = -2; t <= K && !i; t++) for (let a = -2; a <= K && !i; a++) {
+		for (let t = -2; t <= q && !i; t++) for (let a = -2; a <= q && !i; a++) {
 			let o = r + a, s = n + t;
 			i = o >= 0 && s >= 0 && o < e.w && s < e.h && e.hole[s * e.w + o] === 1;
 		}
@@ -924,21 +924,21 @@ function Gt(e) {
 	}
 	return Int32Array.from(t);
 }
-function Kt(e) {
+function Gt(e) {
 	let t = new Uint8Array(e.w * e.h);
-	for (let n = 0; n < e.h; n++) for (let r = 0; r < e.w; r++) t[n * e.w + r] = +!!Wt(e, r, n);
+	for (let n = 0; n < e.h; n++) for (let r = 0; r < e.w; r++) t[n * e.w + r] = +!!Ut(e, r, n);
 	return t;
 }
-function qt(e, t, n) {
+function Kt(e, t, n) {
 	let r = Math.imul(e, 668265261) ^ Math.imul(t, 374761393) ^ Math.imul(n, 2246822507);
 	return r = Math.imul(r ^ r >>> 15, 739982445), r ^= r >>> 12, (r >>> 0) / 4294967296;
 }
-function Jt(e, t) {
-	let n = Gt(e), r = Kt(e), i = [];
+function qt(e, t) {
+	let n = Wt(e), r = Gt(e), i = [];
 	for (let e = 0; e < r.length; e++) r[e] && i.push(e);
 	let a = n.length / 2, o = new Int32Array(n.length);
 	for (let n = 0; n < a; n++) {
-		let r = i.length === 0 ? 0 : i[Math.floor(qt(n, t, 7) * i.length)];
+		let r = i.length === 0 ? 0 : i[Math.floor(Kt(n, t, 7) * i.length)];
 		o[2 * n] = r % e.w, o[2 * n + 1] = Math.floor(r / e.w);
 	}
 	return {
@@ -949,12 +949,12 @@ function Jt(e, t) {
 		valid: r
 	};
 }
-function Yt(e, t, n, r, i, a, o) {
+function Jt(e, t, n, r, i, a, o) {
 	let s = 0;
-	for (let c = -2; c <= K; c++) {
+	for (let c = -2; c <= q; c++) {
 		let l = r + c;
 		if (!(l < 0 || l >= e.h)) {
-			for (let r = -2; r <= K; r++) {
+			for (let r = -2; r <= q; r++) {
 				let o = n + r;
 				if (o < 0 || o >= e.w) continue;
 				let u = (l * e.w + o) * 3, d = ((a + c) * e.w + i + r) * 3, f = t[u] - e.rgb[d], p = t[u + 1] - e.rgb[d + 1], m = t[u + 2] - e.rgb[d + 2];
@@ -965,13 +965,13 @@ function Yt(e, t, n, r, i, a, o) {
 	}
 	return s;
 }
-function Xt(e, t, n, r) {
+function Yt(e, t, n, r) {
 	let i = n.at.length / 2, a = new Int32Array(e.w * e.h).fill(-1);
 	for (let t = 0; t < i; t++) a[n.at[2 * t + 1] * e.w + n.at[2 * t]] = t;
-	for (let r = 0; r < i; r++) n.cost[r] = n.valid[n.src[2 * r + 1] * e.w + n.src[2 * r]] ? Yt(e, t, n.at[2 * r], n.at[2 * r + 1], n.src[2 * r], n.src[2 * r + 1], Infinity) : Infinity;
+	for (let r = 0; r < i; r++) n.cost[r] = n.valid[n.src[2 * r + 1] * e.w + n.src[2 * r]] ? Jt(e, t, n.at[2 * r], n.at[2 * r + 1], n.src[2 * r], n.src[2 * r + 1], Infinity) : Infinity;
 	let o = r % 2 == 0, s = (r, i, a) => {
 		if (i < 0 || a < 0 || i >= e.w || a >= e.h || !n.valid[a * e.w + i]) return;
-		let o = Yt(e, t, n.at[2 * r], n.at[2 * r + 1], i, a, n.cost[r]);
+		let o = Jt(e, t, n.at[2 * r], n.at[2 * r + 1], i, a, n.cost[r]);
 		o < n.cost[r] && (n.cost[r] = o, n.src[2 * r] = i, n.src[2 * r + 1] = a);
 	}, c = o ? 1 : -1;
 	for (let t = 0; t < i; t++) {
@@ -984,17 +984,17 @@ function Xt(e, t, n, r) {
 		}
 		s(l, u, d);
 		let f = Math.max(e.w, e.h), p = 0;
-		for (; f >= zt;) {
-			let e = Math.round((qt(l, r, p * 2) * 2 - 1) * f), t = Math.round((qt(l, r, p * 2 + 1) * 2 - 1) * f);
+		for (; f >= Rt;) {
+			let e = Math.round((Kt(l, r, p * 2) * 2 - 1) * f), t = Math.round((Kt(l, r, p * 2 + 1) * 2 - 1) * f);
 			s(l, n.src[2 * l] + e, n.src[2 * l + 1] + t), f /= 2, p++;
 		}
 	}
 }
-function Zt(e, t) {
-	let n = Float32Array.from(e.rgb), r = new Float64Array(e.w * e.h * 3), i = new Float64Array(e.w * e.h), a = t.at.length / 2, o = Array.from(t.cost).filter(Number.isFinite).sort((e, t) => e - t), s = Math.max(1, o.length === 0 ? 1 : o[Math.floor(o.length * Rt)]);
+function Xt(e, t) {
+	let n = Float32Array.from(e.rgb), r = new Float64Array(e.w * e.h * 3), i = new Float64Array(e.w * e.h), a = t.at.length / 2, o = Array.from(t.cost).filter(Number.isFinite).sort((e, t) => e - t), s = Math.max(1, o.length === 0 ? 1 : o[Math.floor(o.length * Lt)]);
 	for (let n = 0; n < a; n++) {
 		let a = Number.isFinite(t.cost[n]) ? Math.exp(-t.cost[n] / (2 * s)) : 1e-6, o = t.at[2 * n], c = t.at[2 * n + 1], l = t.src[2 * n], u = t.src[2 * n + 1];
-		if (t.valid[u * e.w + l]) for (let t = -2; t <= K; t++) for (let n = -2; n <= K; n++) {
+		if (t.valid[u * e.w + l]) for (let t = -2; t <= q; t++) for (let n = -2; n <= q; n++) {
 			let s = o + n, d = c + t;
 			if (s < 0 || d < 0 || s >= e.w || d >= e.h) continue;
 			let f = d * e.w + s;
@@ -1007,8 +1007,8 @@ function Zt(e, t) {
 	for (let t = 0; t < i.length; t++) if (e.hole[t] && i[t] !== 0) for (let e = 0; e < 3; e++) n[t * 3 + e] = r[t * 3 + e] / i[t];
 	return n;
 }
-function Qt(e, t, n, r) {
-	let i = Jt(e, 991 + r * 7919), a = new Int32Array(n.w * n.h).fill(-1);
+function Zt(e, t, n, r) {
+	let i = qt(e, 991 + r * 7919), a = new Int32Array(n.w * n.h).fill(-1);
 	for (let e = 0; e < t.at.length / 2; e++) a[t.at[2 * e + 1] * n.w + t.at[2 * e]] = e;
 	for (let r = 0; r < i.at.length / 2; r++) {
 		let o = i.at[2 * r], s = i.at[2 * r + 1], c = Math.min(n.w - 1, o >> 1), l = Math.min(n.h - 1, s >> 1), u = a[l * n.w + c];
@@ -1018,7 +1018,7 @@ function Qt(e, t, n, r) {
 	}
 	return i;
 }
-function $t(e, t) {
+function Qt(e, t) {
 	let n = new Int32Array(e.w * e.h * 2).fill(-1);
 	for (let r = 0; r < t.at.length / 2; r++) {
 		let i = t.at[2 * r + 1] * e.w + t.at[2 * r];
@@ -1028,21 +1028,21 @@ function $t(e, t) {
 }
 //#endregion
 //#region src/heal-fill.ts
-var en = .25, tn = 25600, nn = 24, rn = 64;
-function an(e) {
+var $t = .25, en = 25600, tn = 24, nn = 64;
+function rn(e) {
 	let t = [];
 	for (let n = 0; n < 4; n++) {
-		let r = on(e, { seed: n });
+		let r = an(e, { seed: n });
 		r && t.push(r);
 	}
 	return t.sort((e, t) => e.cost - t.cost || e.seed - t.seed);
 }
-function on(e, t = {}) {
-	let n = le();
+function an(e, t = {}) {
+	let n = ce();
 	if (!n) return null;
-	let r = cn(e, n.levelled.widths, n.levelled.heights), i = n.levelled.widths[r], a = n.levelled.heights[r], o = M(e, i, a), s = ln(e, i, a);
+	let r = sn(e, n.levelled.widths, n.levelled.heights), i = n.levelled.widths[r], a = n.levelled.heights[r], o = N(e, i, a), s = cn(e, i, a);
 	if (!o || !s) return null;
-	let c = dn(e, o, i, a), l = Math.ceil(C(e, i / a) * a + nn), u = {
+	let c = un(e, o, i, a), l = Math.ceil(C(e, i / a) * a + tn), u = {
 		x0: Math.max(0, s.x0 - l),
 		y0: Math.max(0, s.y0 - l),
 		x1: Math.min(i - 1, s.x1 + l),
@@ -1053,7 +1053,7 @@ function on(e, t = {}) {
 		for (let e = 0; e < 3; e++) m[i * 3 + e] = 255 * Math.sqrt(p.data[a + e] / 255);
 		h[i] = +(o.distToInterior(n, r) === 0), g[i] = +(n >= s.x0 && n <= s.x1 && r >= s.y0 && r <= s.y1);
 	}
-	let _ = t.seed ?? 0, v = Bt({
+	let _ = t.seed ?? 0, v = zt({
 		w: d,
 		h: f,
 		rgb: m,
@@ -1066,7 +1066,7 @@ function on(e, t = {}) {
 		let a = e * y + t;
 		x[2 * a] = v.source[2 * i] - n, x[2 * a + 1] = v.source[2 * i + 1] - r, S[a] = 1;
 	}
-	if (!fn(x, S, y, b)) return null;
+	if (!dn(x, S, y, b)) return null;
 	let w = Math.ceil(y / 4), T = Math.ceil(b / 4), E = {
 		levelW: i,
 		levelH: a,
@@ -1081,9 +1081,9 @@ function on(e, t = {}) {
 		seed: _,
 		cost: 0
 	};
-	return pn(E, v.image, u, d, p, c), E.cost = sn(E, m, u, d, c), E;
+	return fn(E, v.image, u, d, p, c), E.cost = on(E, m, u, d, c), E;
 }
-function sn(e, t, n, r, i) {
+function on(e, t, n, r, i) {
 	let a = t.length / 3 / r, o = (t, i, o) => {
 		let s = Math.min(r - 1, Math.max(0, t + e.offsets[o] - n.x0));
 		return (Math.min(a - 1, Math.max(0, i + e.offsets[o + 1] - n.y0)) * r + s) * 3;
@@ -1104,14 +1104,14 @@ function sn(e, t, n, r, i) {
 	}
 	return c === 0 ? 0 : s / c;
 }
-function cn(e, t, n) {
+function sn(e, t, n) {
 	for (let r = 0; r < n.length; r++) {
-		let i = ln(e, t[r], n[r]);
-		if (i && (i.x1 - i.x0 + 1) * (i.y1 - i.y0 + 1) <= tn) return r;
+		let i = cn(e, t[r], n[r]);
+		if (i && (i.x1 - i.x0 + 1) * (i.y1 - i.y0 + 1) <= en) return r;
 	}
 	return n.length - 1;
 }
-function ln(e, t, n) {
+function cn(e, t, n) {
 	let r = Infinity, i = Infinity, a = -Infinity, o = -Infinity, s = (e, s, c) => {
 		r = Math.min(r, (e - c * n / t) * t - .5), a = Math.max(a, (e + c * n / t) * t - .5), i = Math.min(i, (s - c) * n - .5), o = Math.max(o, (s + c) * n - .5);
 	};
@@ -1126,20 +1126,20 @@ function ln(e, t, n) {
 	};
 	return c.x1 < c.x0 || c.y1 < c.y0 ? null : c;
 }
-function un(e, t, n) {
+function ln(e, t, n) {
 	let r = n - e.y0;
 	if (r < 0 || r >= e.h) return !1;
 	for (let n = e.start[r]; n < e.start[r + 1]; n += 2) if (t >= e.xs[n] && t <= e.xs[n + 1]) return !0;
 	return !1;
 }
-function dn(e, t, n, r) {
+function un(e, t, n, r) {
 	if (e.kind === "circle") {
 		let t = e.x * n - .5, i = e.y * r - .5, a = e.radius * r * (1 + e.feather) + 1;
 		return (e, n) => Math.hypot(e - t, n - i) <= a;
 	}
-	return (e, n) => un(t.copiedRuns, e, n);
+	return (e, n) => ln(t.copiedRuns, e, n);
 }
-function fn(e, t, n, r) {
+function dn(e, t, n, r) {
 	let i = [];
 	if (t.forEach((e, t) => {
 		e === 1 && i.push(t);
@@ -1160,7 +1160,7 @@ function fn(e, t, n, r) {
 	}
 	return !0;
 }
-function pn(e, t, n, r, i, a) {
+function fn(e, t, n, r, i, a) {
 	let { shadeCols: o, shadeRows: s, shades: c } = e, l = new Uint8Array(o * s);
 	for (let u = 0; u < s; u++) for (let s = 0; s < o; s++) {
 		let d = [
@@ -1180,7 +1180,7 @@ function pn(e, t, n, r, i, a) {
 			for (let e = 0; e < 3; e++) c[(u * o + s) * 3 + e] = d[e] / f / 255;
 		}
 	}
-	for (let e = 0; e < rn; e++) for (let e = 0; e < o * s; e++) {
+	for (let e = 0; e < nn; e++) for (let e = 0; e < o * s; e++) {
 		if (l[e]) continue;
 		let t = e % o, n = Math.floor(e / o), r = [
 			0,
@@ -1201,26 +1201,26 @@ function pn(e, t, n, r, i, a) {
 		}
 		for (let t = 0; t < 3; t++) c[e * 3 + t] = r[t] / i;
 	}
-	for (let e = 0; e < c.length; e++) c[e] = Math.max(-.25, Math.min(en, c[e]));
+	for (let e = 0; e < c.length; e++) c[e] = Math.max(-.25, Math.min($t, c[e]));
 }
 //#endregion
 //#region src/fill-data.ts
-var mn = 1024, hn = 1, gn = 127, _n = 2047, vn = 8, yn = 2, bn = (e) => {
+var pn = 1024, mn = 1, hn = 127, gn = 2047, _n = 8, vn = 2, yn = (e) => {
 	let t = "";
 	for (let n = 0; n < e.length; n += 32768) t += String.fromCharCode(...e.subarray(n, n + 32768));
 	return btoa(t);
-}, xn = (e) => Uint8Array.from(atob(e), (e) => e.charCodeAt(0));
-function Sn(e) {
+}, bn = (e) => Uint8Array.from(atob(e), (e) => e.charCodeAt(0));
+function xn(e) {
 	let t = 2166136261;
 	for (let n = 0; n < e.length; n++) t = Math.imul(t ^ e.charCodeAt(n), 16777619);
 	return t >>> 0;
 }
-function Cn(e) {
-	let t = Sn(e);
-	return [1 + t % _n, 1 + Math.floor(t / _n) % _n];
+function Sn(e) {
+	let t = xn(e);
+	return [1 + t % gn, 1 + Math.floor(t / gn) % gn];
 }
-function wn(e) {
-	let [t, n] = Cn(e);
+function Cn(e) {
+	let [t, n] = Sn(e);
 	return {
 		data: Float32Array.of(t, n, 0, 1),
 		width: 1,
@@ -1229,61 +1229,61 @@ function wn(e) {
 		version: 1
 	};
 }
-function Tn(e, t, n) {
+function wn(e, t, n) {
 	let r = /* @__PURE__ */ new Float64Array(64), i = /* @__PURE__ */ new Float64Array(64);
 	for (let a = 0; a < n; a += 2) {
-		let o = Math.floor(a * vn / n) * vn;
+		let o = Math.floor(a * _n / n) * _n;
 		for (let n = 0; n < t; n += 2) {
-			let s = (a * t + n) * 4, c = o + Math.floor(n * vn / t);
+			let s = (a * t + n) * 4, c = o + Math.floor(n * _n / t);
 			r[c] += (e[s] + e[s + 1] + e[s + 2]) / 3, i[c]++;
 		}
 	}
-	return bn(Uint8Array.from(r, (e, t) => i[t] > 0 ? Math.round(e / i[t]) : 0));
+	return yn(Uint8Array.from(r, (e, t) => i[t] > 0 ? Math.round(e / i[t]) : 0));
 }
-function En(e, t) {
+function Tn(e, t) {
 	if (e === t) return !0;
 	let n, r;
 	try {
-		n = xn(e), r = xn(t);
+		n = bn(e), r = bn(t);
 	} catch {
 		return !1;
 	}
 	if (n.length !== 64 || r.length !== n.length) return !1;
 	let i = 0;
 	for (let e = 0; e < n.length; e++) i += Math.abs(n[e] - r[e]);
-	return i / n.length <= yn;
+	return i / n.length <= vn;
 }
-var Dn = (e, t) => ({
+var En = (e, t) => ({
 	x: t.dstX * e.levelW - .5,
 	y: t.dstY * e.levelH - .5
 });
-function On(e, t, n) {
+function Dn(e, t, n) {
 	let r = [], i = e.mapW * e.mapH;
 	for (let t = 0; t < i;) {
 		let n = e.offsets[2 * t], a = e.offsets[2 * t + 1], o = 1;
 		for (; t + o < i && o < 32767 && e.offsets[2 * (t + o)] === n && e.offsets[2 * (t + o) + 1] === a;) o++;
 		r.push(o, n, a), t += o;
 	}
-	let a = Int8Array.from(e.shades, (e) => Math.max(-127, Math.min(gn, Math.round(e / en * gn)))), o = Dn(e, t);
+	let a = Int8Array.from(e.shades, (e) => Math.max(-127, Math.min(hn, Math.round(e / $t * hn)))), o = En(e, t);
 	return {
-		v: hn,
+		v: mn,
 		level: [e.levelW, e.levelH],
 		at: [e.mapX - o.x, e.mapY - o.y],
 		size: [e.mapW, e.mapH],
-		offsets: bn(new Uint8Array(Int16Array.from(r).buffer)),
-		shades: bn(new Uint8Array(a.buffer)),
+		offsets: yn(new Uint8Array(Int16Array.from(r).buffer)),
+		shades: yn(new Uint8Array(a.buffer)),
 		seed: e.seed,
 		photo: n.photo,
 		look: n.look,
 		cover: n.cover
 	};
 }
-var kn = (e) => Array.isArray(e) && e.length === 2 && e.every((e) => typeof e == "number" && Number.isFinite(e)), An = /* @__PURE__ */ new WeakMap();
-function jn(e) {
-	return typeof e != "object" || !e ? null : (An.has(e) || An.set(e, Mn(e)), An.get(e) ?? null);
+var On = (e) => Array.isArray(e) && e.length === 2 && e.every((e) => typeof e == "number" && Number.isFinite(e)), kn = /* @__PURE__ */ new WeakMap();
+function An(e) {
+	return typeof e != "object" || !e ? null : (kn.has(e) || kn.set(e, jn(e)), kn.get(e) ?? null);
 }
-function Mn(e) {
-	if (e.v !== hn || !kn(e.level) || !kn(e.at) || !kn(e.size) || typeof e.offsets != "string" || typeof e.shades != "string") return null;
+function jn(e) {
+	if (e.v !== mn || !On(e.level) || !On(e.at) || !On(e.size) || typeof e.offsets != "string" || typeof e.shades != "string") return null;
 	let [t, n] = e.level, [r, i] = e.size;
 	if (![
 		t,
@@ -1293,8 +1293,8 @@ function Mn(e) {
 	].every((e) => Number.isInteger(e) && e > 0 && e < 2048)) return null;
 	let a, o;
 	try {
-		let t = xn(e.offsets);
-		a = new Int16Array(t.buffer, 0, Math.floor(t.length / 2)), o = new Int8Array(xn(e.shades).buffer);
+		let t = bn(e.offsets);
+		a = new Int16Array(t.buffer, 0, Math.floor(t.length / 2)), o = new Int8Array(bn(e.shades).buffer);
 	} catch {
 		return null;
 	}
@@ -1318,16 +1318,16 @@ function Mn(e) {
 		offsets: s,
 		shadeCols: l,
 		shadeRows: u,
-		shades: Float32Array.from(o, (e) => e / gn * en),
+		shades: Float32Array.from(o, (e) => e / hn * $t),
 		seed: typeof e.seed == "number" ? e.seed : 0,
 		stamp: d,
-		owner: d ? Cn(d.photo) : [0, 0]
+		owner: d ? Sn(d.photo) : [0, 0]
 	};
 }
-function Nn(e, t) {
-	let n = jn(e);
+function Mn(e, t) {
+	let n = An(e);
 	if (!n) return null;
-	let r = Dn(n, t);
+	let r = En(n, t);
 	return {
 		levelW: n.levelW,
 		levelH: n.levelH,
@@ -1343,28 +1343,28 @@ function Nn(e, t) {
 		cost: 0
 	};
 }
-var Pn = {
+var Nn = {
 	data: /* @__PURE__ */ new Float32Array(4),
 	width: 1,
 	height: 1,
 	format: "rgba16f",
 	version: 0
-}, Fn = null;
-function In(e, t) {
+}, Pn = null;
+function Fn(e, t) {
 	for (let n = 0; n < t.length; n++) e = Math.imul(e ^ (Math.round(t[n] * 4096) | 0), 16777619);
 	return e;
 }
-function Ln(e) {
-	if (Fn && Fn.blocks.length === e.length && Fn.blocks.every((t, n) => t === e[n])) return Fn.built;
+function In(e) {
+	if (Pn && Pn.blocks.length === e.length && Pn.blocks.every((t, n) => t === e[n])) return Pn.built;
 	let t = [], n = 0;
 	for (let r of e) r ? (t.push(n + 1), n += 3 + Math.ceil(r.mapW * r.mapH / 2) + r.shadeCols * r.shadeRows) : t.push(0);
 	let r;
 	if (n === 0) r = {
-		texture: Pn,
+		texture: Nn,
 		starts: t
 	};
 	else {
-		let i = Math.ceil(n / mn), a = new Float32Array(mn * i * 4), o = 2166136261;
+		let i = Math.ceil(n / pn), a = new Float32Array(pn * i * 4), o = 2166136261;
 		e.forEach((e, n) => {
 			if (!e) return;
 			let r = (t[n] - 1) * 4, [i, s] = e.at, c = Math.floor(i), l = Math.floor(s);
@@ -1383,11 +1383,11 @@ function Ln(e) {
 			], r), a.set(e.offsets, r + 12);
 			let u = r + (3 + Math.ceil(e.mapW * e.mapH / 2)) * 4;
 			for (let t = 0; t < e.shadeCols * e.shadeRows; t++) a.set(e.shades.subarray(t * 3, t * 3 + 3), u + t * 4);
-			o = In(In(In(In(o, e.offsets), e.shades), e.at), e.owner);
+			o = Fn(Fn(Fn(Fn(o, e.offsets), e.shades), e.at), e.owner);
 		}), r = {
 			texture: {
 				data: a,
-				width: mn,
+				width: pn,
 				height: i,
 				format: "rgba16f",
 				version: (o >>> 0) + 1
@@ -1395,14 +1395,14 @@ function Ln(e) {
 			starts: t
 		};
 	}
-	return Fn = {
+	return Pn = {
 		blocks: e,
 		built: r
 	}, r;
 }
 //#endregion
 //#region src/stages.ts
-var Rn = "safelight.heal.retouch", zn = `${Rn}.fill`, Bn = "uFillOwner", Vn = (e) => e === 1 ? "clamp(textureLod(uImage, sUv, 0.0).rgb + corr, 0.0, 1.0);" : "textureLod(uImage, sUv, 0.0).rgb + corr;\n    // A display-encoded source holds nothing outside [0, 1], and its decode\n    // (srgbToLinear) is undefined below -0.055, which the correction can reach.\n    if (!uLinear) srcCol = clamp(srcCol, 0.0, 1.0);", Hn = (e) => `// ---- Retouch: spot heal / clone -------------------------------------------
+var Ln = "safelight.heal.retouch", Rn = `${Ln}.fill`, zn = "uFillOwner", Bn = (e) => e === 1 ? "clamp(textureLod(uImage, sUv, 0.0).rgb + corr, 0.0, 1.0);" : "textureLod(uImage, sUv, 0.0).rgb + corr;\n    // A display-encoded source holds nothing outside [0, 1], and its decode\n    // (srgbToLinear) is undefined below -0.055, which the correction can reach.\n    if (!uLinear) srcCol = clamp(srcCol, 0.0, 1.0);", Vn = (e) => `// ---- Retouch: spot heal / clone -------------------------------------------
 // Closed-form gradient-domain (membrane) correction for a heal spot. Samples the
 // boundary mismatch (destination - source) just outside the disc and interpolates
 // it across the interior with inverse-distance (Shepard) weights — a smooth
@@ -1472,7 +1472,7 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
     vec3 corr = (uMembraneHeal && b.w > 0.5)
       ? membraneCorrection(dst, src, tc, radius, uv)
       : uSpotTint[i].rgb;
-    vec3 srcCol = ${Vn(e)}
+    vec3 srcCol = ${Bn(e)}
     c = mix(c, srcCol, w);
   }
   // Brush-shaped retouch: painted coverage from the atlas, one source offset each.
@@ -1491,7 +1491,7 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
     }
   }
   return c;
-}`, q = {
+}`, J = {
 	points: 16,
 	ring: 1.15,
 	spread: .08,
@@ -1503,10 +1503,10 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
 		[-1, 1],
 		[-1, -1]
 	]
-}, Un = q.taps.map(([e, t]) => `vec2(${e.toFixed(1)}, ${t.toFixed(1)})`).join(", "), Wn = () => `// ---- Retouch: spot heal / clone -------------------------------------------
-const int kHealRingPoints = ${q.points};
-const int kHealTaps = ${q.taps.length};
-const vec2 kHealTap[kHealTaps] = vec2[kHealTaps](${Un});
+}, Hn = J.taps.map(([e, t]) => `vec2(${e.toFixed(1)}, ${t.toFixed(1)})`).join(", "), Un = () => `// ---- Retouch: spot heal / clone -------------------------------------------
+const int kHealRingPoints = ${J.points};
+const int kHealTaps = ${J.taps.length};
+const vec2 kHealTap[kHealTaps] = vec2[kHealTaps](${Hn});
 
 // A heal's recoloured source. The correction may darken a channel to black but
 // not past it, where a linear source holds nothing; a display-encoded source
@@ -1540,7 +1540,7 @@ vec3 healShift(vec3 s, vec3 corr) {
 // shift blended between coarse cells. It draws only on the photo it was
 // worked out for, whose owner key uFillOwner holds; elsewhere the spot heals
 // from its one source.
-const highp int kFillTexWidth = ${mn};
+const highp int kFillTexWidth = ${pn};
 const highp int kFillHead = 3;
 const float kFillShadeCell = ${4 .toFixed(1)};
 
@@ -1619,10 +1619,10 @@ vec4 fillDraw(highp int base, vec2 anchor, vec2 uv) {
 // correction stays in source space.
 vec3 membraneCorrection(vec2 dst, vec2 src, vec4 tc, float radius, vec2 uv) {
   vec2 q = vec2((uv.x - dst.x) * uImageAspect, uv.y - dst.y);
-  float spread = max(radius * ${q.spread.toFixed(2)}, 1.5 / float(textureSize(uImage, 0).y));
+  float spread = max(radius * ${J.spread.toFixed(2)}, 1.5 / float(textureSize(uImage, 0).y));
   // Every tap stays outside the disc, however few texels the spot spans.
-  float ring = max(radius * ${q.ring.toFixed(2)}, radius + spread * 1.5);
-  float soften2 = radius * radius * ${(q.soften * q.soften).toFixed(4)};
+  float ring = max(radius * ${J.ring.toFixed(2)}, radius + spread * 1.5);
+  float soften2 = radius * radius * ${(J.soften * J.soften).toFixed(4)};
   vec3 acc = vec3(0.0);
   float wsum = 0.0;
   for (int k = 0; k < kHealRingPoints; k++) {
@@ -1715,19 +1715,19 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
     }
   }
   return c;
-}`, Gn = (e) => e === 3 ? Wn() : Hn(e), J = (e, t, n) => ({
+}`, Wn = (e) => e === 3 ? Un() : Vn(e), Gn = (e, t, n) => ({
 	key: e,
 	glslType: "vec4",
 	length: n,
 	size: t,
 	default: Array(n * 4).fill(0)
 }), Kn = (e, t) => [...e.flat(), ...Array((t - e.length) * 4).fill(0)], qn = (e) => ({
-	id: Rn,
+	id: Ln,
 	name: "Heal",
 	phase: "geometry",
 	anchor: "retouch",
 	glsl: "",
-	helpers: Gn(e),
+	helpers: Wn(e),
 	defines: {
 		MAX_SPOTS: 32,
 		MAX_RBRUSH: 4
@@ -1738,10 +1738,10 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
 			glslType: "int",
 			default: 0
 		},
-		J("uSpotA", "MAX_SPOTS", 32),
-		J("uSpotB", "MAX_SPOTS", 32),
-		J("uSpotC", "MAX_SPOTS", 32),
-		J("uSpotTint", "MAX_SPOTS", 32),
+		Gn("uSpotA", "MAX_SPOTS", 32),
+		Gn("uSpotB", "MAX_SPOTS", 32),
+		Gn("uSpotC", "MAX_SPOTS", 32),
+		Gn("uSpotTint", "MAX_SPOTS", 32),
 		{
 			key: "uRetouchCount",
 			glslType: "int",
@@ -1759,15 +1759,15 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
 				0
 			]
 		},
-		J("uRetouchData", "MAX_RBRUSH", 4),
+		Gn("uRetouchData", "MAX_RBRUSH", 4),
 		{
 			key: "uMembraneHeal",
 			glslType: "bool",
 			default: !0
 		},
 		...e === 3 ? [
-			J("uRetouchTint", "MAX_RBRUSH", 4),
-			J("uRetouchFill", "MAX_RBRUSH", 4),
+			Gn("uRetouchTint", "MAX_RBRUSH", 4),
+			Gn("uRetouchFill", "MAX_RBRUSH", 4),
 			{
 				key: "uFillVersion",
 				glslType: "float",
@@ -1782,7 +1782,7 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
 		key: "uFillTex",
 		kind: "photo"
 	}, {
-		key: Bn,
+		key: zn,
 		kind: "dynamic",
 		perPhoto: !0,
 		format: "rgba16f"
@@ -1792,7 +1792,7 @@ vec3 applyRetouch(vec2 uv, vec3 base) {
 		let n = t.filter((e) => e.visible !== !1), r = n.filter((e) => e.shape !== "brush").slice(0, 32), i = n.flatMap((e) => e.shape === "brush" && e.dabs && e.dabs.length > 0 ? [{
 			...e,
 			dabs: e.dabs
-		}] : []).slice(0, 4), a = (e, t) => e.mode === "clone" ? 0 : t ?? 0, o = e === 3 ? Ln([...r, ...i].map((e) => jn(e.bag?.[zn]))) : null, s = (e) => o?.starts[e] ?? 0;
+		}] : []).slice(0, 4), a = (e, t) => e.mode === "clone" ? 0 : t ?? 0, o = e === 3 ? In([...r, ...i].map((e) => An(e.bag?.[Rn]))) : null, s = (e) => o?.starts[e] ?? 0;
 		return {
 			uSpotCount: r.length,
 			uSpotA: Kn(r.map((e) => [
@@ -1924,7 +1924,7 @@ function lr(e, t) {
 	let i = r.shape === "brush" ? r.dabs : void 0;
 	e === "size" ? X(r.id, {
 		radius: n,
-		...i && { dabs: Xn(i, n, ue() ?? 1) }
+		...i && { dabs: Xn(i, n, le() ?? 1) }
 	}) : e === "feather" ? X(r.id, {
 		feather: n,
 		...i && { dabs: i.map((e) => ({
@@ -1992,7 +1992,7 @@ function pr() {
 function mr() {
 	return {
 		setImage() {},
-		fills: (e) => new Promise((t) => setTimeout(() => t(an(e)), 0)),
+		fills: (e) => new Promise((t) => setTimeout(() => t(rn(e)), 0)),
 		dispose() {}
 	};
 }
@@ -2003,7 +2003,7 @@ function hr(e) {
 	for (let n = 0; n < e.length; n++) t = Math.imul(t ^ e.charCodeAt(n), 16777619);
 	return (t >>> 0).toString(16);
 }
-var gr = (e) => hr(JSON.stringify(_(e))), _r = (e) => Nn(e.bag?.[zn], e), Z = () => t.stores.useDevelopStore.getState(), Q = {
+var gr = (e) => hr(JSON.stringify(_(e))), _r = (e) => Mn(e.bag?.[Rn], e), Z = () => t.stores.useDevelopStore.getState(), Q = {
 	photo: null,
 	look: "",
 	generation: 0
@@ -2013,9 +2013,9 @@ var gr = (e) => hr(JSON.stringify(_(e))), _r = (e) => Nn(e.bag?.[zn], e), Z = ()
 	cover: gr(e)
 });
 function yr(e, t) {
-	let { [zn]: n, ...r } = e.bag ?? {}, i = t ? {
+	let { [Rn]: n, ...r } = e.bag ?? {}, i = t ? {
 		...r,
-		[zn]: On(t, e, vr(e))
+		[Rn]: Dn(t, e, vr(e))
 	} : r;
 	X(e.id, { bag: Object.keys(i).length > 0 ? i : void 0 });
 }
@@ -2033,7 +2033,7 @@ var wr = () => Q.photo !== null && Q.photo === Z().photoId, Tr = () => wr() ? Pr
 	drop: t
 }));
 function Er(e, t, n) {
-	if (Q.photo = Z().photoId, Q.look = Tn(e, t, n), Q.generation++, Dr.clear(), br.setImage(e, t, n), wr()) {
+	if (Q.photo = Z().photoId, Q.look = wn(e, t, n), Q.generation++, Dr.clear(), br.setImage(e, t, n), wr()) {
 		let e = Sr;
 		Sr = [];
 		for (let t of e) t.go();
@@ -2059,12 +2059,12 @@ function Lr(e) {
 }
 var Rr = /* @__PURE__ */ new Set();
 function zr(e) {
-	let t = e.bag?.[zn];
+	let t = e.bag?.[Rn];
 	return typeof t != "object" || !t ? null : `${Z().photoId}|${e.id}|${gr(e)}|${Lr(t)}`;
 }
 function Br(e) {
-	let t = jn(e.bag?.[zn])?.stamp;
-	return t === void 0 ? !1 : !t || t.photo !== Q.photo || !En(t.look, Q.look) || t.cover !== gr(e);
+	let t = An(e.bag?.[Rn])?.stamp;
+	return t === void 0 ? !1 : !t || t.photo !== Q.photo || !Tn(t.look, Q.look) || t.cover !== gr(e);
 }
 function Vr() {
 	if (wr()) for (let e of Z().params.retouch) {
@@ -2092,7 +2092,7 @@ async function Wr(e, n, r, i) {
 		s = Or(e), c = await kr(e);
 	} catch (e) {
 		return e === xr || t.ui.notify({
-			message: `Heal couldn't fill this spot: ${e instanceof Error ? e.message : String(e)}`,
+			message: t.i18n.t("Heal couldn't fill this spot: {error}", { error: e instanceof Error ? e.message : String(e) }),
 			tone: "warning"
 		}), !1;
 	} finally {
@@ -2101,7 +2101,7 @@ async function Wr(e, n, r, i) {
 	let l = o();
 	if (!l || Or(l) !== s) return !1;
 	if (c.length === 0) return t.ui.notify({
-		message: "Nothing in reach to fill this spot from.",
+		message: t.i18n.t("Nothing in reach to fill this spot from."),
 		tone: "info"
 	}), !1;
 	let u = r ? c.findIndex((e) => e.seed === r.seed) : -1;
@@ -2132,7 +2132,7 @@ function Zr(e) {
 	return (Xr?.key !== r || Xr.image !== i) && (Xr = {
 		key: r,
 		image: i,
-		sources: Mt(n, e.mode, qr)
+		sources: jt(n, e.mode, qr)
 	}), Xr.sources;
 }
 function Qr() {
@@ -2145,7 +2145,7 @@ function Qr() {
 	}
 	let r = Zr(e).map((t) => Yr(e, t)), i = r.findIndex((t) => Math.abs((t.srcX ?? 0) - e.srcX) < Jr && Math.abs((t.srcY ?? 0) - e.srcY) < Jr);
 	r.length === 0 || r.length === 1 && i === 0 ? t.ui.notify({
-		message: "No other source fits this spot.",
+		message: t.i18n.t("No other source fits this spot."),
 		tone: "info"
 	}) : (X(e.id, r[(i + 1) % r.length]), t.stores.useDevelopStore.getState().commitEdit("New Source"));
 }
@@ -2362,7 +2362,7 @@ function li(n) {
 				if (Math.hypot((c.x - n.x) * s, c.y - n.y) >= e.size * .25 && i.dabs) {
 					if (i.dabs.length === 1 && si(i.id)) {
 						u.current = null, l.set({ dragging: !1 }), sr(i.id), t.ui.notify({
-							message: "Heal draws up to 4 brush strokes on a photo. Delete one to paint another.",
+							message: t.i18n.t("Heal draws up to {max} brush strokes on a photo. Delete one to paint another.", { max: 4 }),
 							tone: "info"
 						});
 						break;
@@ -2400,7 +2400,7 @@ function li(n) {
 			case "spot-src": {
 				let e = m().retouch.find((e) => e.id === i.id);
 				if (e) {
-					let t = b(e, e.srcX + c.x - i.downSrc.x, e.srcY + c.y - i.downSrc.y, s), n = t.x, r = t.y, a = e.shape === "brush" && e.dabs ? B(e.dabs, n - e.dstX, r - e.dstY, s) : se(e.dstX, e.dstY, n, r, e.radius, s);
+					let t = b(e, e.srcX + c.x - i.downSrc.x, e.srcY + c.y - i.downSrc.y, s), n = t.x, r = t.y, a = e.shape === "brush" && e.dabs ? V(e.dabs, n - e.dstX, r - e.dstY, s) : oe(e.dstX, e.dstY, n, r, e.radius, s);
 					X(i.id, {
 						srcX: n,
 						srcY: r,
@@ -2418,7 +2418,7 @@ function li(n) {
 	function C(e, t) {
 		let n = m().retouch.find((t) => t.id === e);
 		if (!n) return;
-		let r = _(n), i = t ? jt(r, n.mode) : null;
+		let r = _(n), i = t ? At(r, n.mode) : null;
 		if (i) {
 			X(e, Yr(n, i));
 			return;
@@ -2615,95 +2615,106 @@ var Si = 150, Ci = [
 	}
 ];
 function wi() {
-	let { Panel: n, Slider: r } = t.components, { Button: i, List: a, ListRow: o, LoadingDots: s, Section: c, SegmentedControl: l, Stack: u } = t.ui, d = t.stores.useDevelopStore, f = d((e) => e.params.retouch), p = d((e) => e.commitEdit), m = t.develop.useCanvasToolHeld(), h = t.ui.useDelayedFlag(Fr(), Si), g = rr(), _ = t.develop.brush.defaults, v = f.find((e) => e.id === g.selectedSpotId) ?? null, y = Math.round((v ? v.radius : g.size) * 100), b = v ? v.feather : g.feather, x = v ? v.opacity : g.opacity, S = v ? _r(v) ? "fill" : v.mode : g.mode, C = (e) => {
+	let { Panel: n, Slider: r } = t.components, { Button: i, List: a, ListRow: o, LoadingDots: s, Section: c, SegmentedControl: l, Stack: u } = t.ui, d = t.stores.useDevelopStore, f = d((e) => e.params.retouch), p = d((e) => e.commitEdit), m = t.develop.useCanvasToolHeld(), h = t.ui.useDelayedFlag(Fr(), Si), g = rr(), _ = t.develop.brush.defaults, v = t.i18n.useT(), y = f.find((e) => e.id === g.selectedSpotId) ?? null, b = Math.round((y ? y.radius : g.size) * 100), x = y ? y.feather : g.feather, S = y ? y.opacity : g.opacity, C = y ? _r(y) ? "fill" : y.mode : g.mode, w = (e) => {
 		Y({ preview: !0 }), lr("size", e / 100);
-	}, w = (e) => {
+	}, T = (e) => {
 		Y({ preview: !0 }), lr("feather", e);
-	}, T = (e) => lr("opacity", e), E = (e) => {
-		if (v) {
+	}, E = (e) => lr("opacity", e), ee = (e) => {
+		if (y) {
 			if (e === "fill") {
-				Ur(v, "Spot Mode", void 0, { mode: "heal" });
+				Ur(y, "Spot Mode", void 0, { mode: "heal" });
 				return;
 			}
-			yr(v, null), X(v.id, { mode: e }), p("Spot Mode");
+			yr(y, null), X(y.id, { mode: e }), p("Spot Mode");
 		} else Y({ mode: e });
-	}, ee = (e, t) => () => {
-		Y({ preview: !1 }), v && (p(t), Gr(v.id, e));
-	}, te = t.keybindings.getBinding(Kr), ne = (e, t) => {
+	}, te = (e, t) => () => {
+		Y({ preview: !1 }), y && (p(t), Gr(y.id, e));
+	}, ne = t.keybindings.getBinding(Kr), D = (e, t) => {
 		X(e, { visible: !t }), p("Spot Visibility");
 	};
 	return /* @__PURE__ */ e.createElement(n, {
-		title: "Heal",
+		id: "Heal",
+		title: v("Heal"),
 		defaultOpen: !0
 	}, /* @__PURE__ */ e.createElement("div", { className: $.panel }, /* @__PURE__ */ e.createElement("div", { className: $.head }, /* @__PURE__ */ e.createElement(i, {
 		size: "sm",
 		active: m,
-		title: "Click or drag · drag the source ring to resample",
+		title: v("Click or drag · drag the source ring to resample"),
 		onClick: () => {
 			m ? (t.develop.setCanvasTool(null), Y({ selectedSpotId: null })) : t.develop.setCanvasTool(vi);
 		}
-	}, m ? "Done" : "Heal"), /* @__PURE__ */ e.createElement("span", {
+	}, v(m ? "Done" : "Heal")), /* @__PURE__ */ e.createElement("span", {
 		className: $.count,
-		title: "At most 32 spots, 4 of them brush strokes"
-	}, h ? /* @__PURE__ */ e.createElement(s, { label: "Filling" }) : `${f.length}/32 spots`)), /* @__PURE__ */ e.createElement("div", { className: $.defaults }, /* @__PURE__ */ e.createElement(c, {
-		title: v ? "Editing spot" : "New spot defaults",
-		right: v && /* @__PURE__ */ e.createElement(i, {
+		title: v("At most {max} spots, {strokes} of them brush strokes", {
+			max: 32,
+			strokes: 4
+		})
+	}, h ? /* @__PURE__ */ e.createElement(s, { label: v("Filling") }) : v("{count}/{max} spots", {
+		count: f.length,
+		max: 32
+	}))), /* @__PURE__ */ e.createElement("div", { className: $.defaults }, /* @__PURE__ */ e.createElement(c, {
+		title: v(y ? "Editing spot" : "New spot defaults"),
+		right: y && /* @__PURE__ */ e.createElement(i, {
 			size: "sm",
-			title: `Try another source for this spot${te ? ` (${te})` : ""}`,
+			title: ne ? v("Try another source for this spot ({key})", { key: ne }) : v("Try another source for this spot"),
 			onClick: Qr
-		}, "New source")
+		}, v("New source"))
 	}, /* @__PURE__ */ e.createElement(u, { gap: 2 }, /* @__PURE__ */ e.createElement(l, {
 		size: "sm",
-		value: S,
+		value: C,
 		onChange: (e) => {
 			let t = Ci.find((t) => t.value === e);
-			t && E(t.value);
+			t && ee(t.value);
 		},
-		options: [...Ci]
+		options: Ci.map((e) => ({
+			...e,
+			label: v(e.label),
+			title: v(e.title)
+		}))
 	}), /* @__PURE__ */ e.createElement(r, {
-		label: "Size",
-		value: y,
+		label: v("Size"),
+		value: b,
 		min: 1,
 		max: 50,
 		step: 1,
 		defaultValue: Math.round(_.size * 100),
-		onChange: C,
-		onCommit: ee("size", "Spot Size")
-	}), /* @__PURE__ */ e.createElement(r, {
-		label: "Feather",
-		value: b,
-		min: 0,
-		max: 100,
-		step: 1,
-		defaultValue: Math.round(_.feather * 100),
 		onChange: w,
-		onCommit: ee("feather", "Spot Feather")
+		onCommit: te("size", "Spot Size")
 	}), /* @__PURE__ */ e.createElement(r, {
-		label: "Opacity",
+		label: v("Feather"),
 		value: x,
 		min: 0,
 		max: 100,
 		step: 1,
-		defaultValue: Math.round(_.opacity * 100),
+		defaultValue: Math.round(_.feather * 100),
 		onChange: T,
+		onCommit: te("feather", "Spot Feather")
+	}), /* @__PURE__ */ e.createElement(r, {
+		label: v("Opacity"),
+		value: S,
+		min: 0,
+		max: 100,
+		step: 1,
+		defaultValue: Math.round(_.opacity * 100),
+		onChange: E,
 		onCommit: () => {
-			v && p("Spot Opacity");
+			y && p("Spot Opacity");
 		}
-	})))), f.length > 0 && /* @__PURE__ */ e.createElement(a, { ariaLabel: "Spots" }, f.map((n, r) => {
-		let i = n.visible !== !1, a = `${_r(n) ? "Fill" : n.mode === "clone" ? "Clone" : "Heal"} ${r + 1}`;
+	})))), f.length > 0 && /* @__PURE__ */ e.createElement(a, { ariaLabel: v("Spots") }, f.map((n, r) => {
+		let i = n.visible !== !1, a = v(_r(n) ? "Fill {n}" : n.mode === "clone" ? "Clone {n}" : "Heal {n}", { n: r + 1 });
 		return /* @__PURE__ */ e.createElement(o, {
 			key: n.id,
 			label: a,
 			selected: n.id === g.selectedSpotId,
 			visible: i,
-			onToggleVisible: () => ne(n.id, i),
+			onToggleVisible: () => D(n.id, i),
 			onClick: () => {
 				Y({ selectedSpotId: n.id }), t.develop.setCanvasTool(vi);
 			},
 			onRemove: () => {
 				sr(n.id), p("Delete Spot");
 			},
-			removeLabel: `Delete ${a}`
+			removeLabel: v("Delete {name}", { name: a })
 		});
 	}))));
 }
@@ -2711,13 +2722,13 @@ function wi() {
 //#region src/index.tsx
 var Ti = "core.retouch", Ei = "safelight.heal.styles", Di = 3, Oi = [];
 function ki(e) {
-	oe(e.data, e.width, e.height), Er(e.data, e.width, e.height);
+	ae(e.data, e.width, e.height), Er(e.data, e.width, e.height);
 }
 function Ai(e) {
 	n(e), tr(), e.registerStylesheet({
 		id: Ei,
 		css: xi(e.ui.tokens)
-	}), e.registerProcessingStage(qn(3)), e.setStageTextureProvider(Rn, Bn, async (e) => wn(e)), e.registerPanel({
+	}), e.registerProcessingStage(qn(3)), e.setStageTextureProvider(Ln, zn, async (e) => Cn(e)), e.registerPanel({
 		id: Ti,
 		title: "Heal",
 		component: wi,

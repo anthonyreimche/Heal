@@ -67,7 +67,7 @@ export function newSource(): void {
   const placed = sourcesFor(s).map((found) => placeSource(s, found));
   const now = placed.findIndex((p) => Math.abs((p.srcX ?? 0) - s.srcX) < SAME && Math.abs((p.srcY ?? 0) - s.srcY) < SAME);
   if (placed.length === 0 || (placed.length === 1 && now === 0)) {
-    api.ui.notify({ message: "No other source fits this spot.", tone: "info" });
+    api.ui.notify({ message: api.i18n.t("No other source fits this spot."), tone: "info" });
     return;
   }
   updateSpot(s.id, placed[(now + 1) % placed.length]);

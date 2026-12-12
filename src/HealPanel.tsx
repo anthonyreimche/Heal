@@ -39,6 +39,7 @@ export function HealPanel() {
   const filling = api.ui.useDelayedFlag(useFillPending(), FILLING_DELAY_MS);
   const tool = useHealTool();
   const brush = api.develop.brush.defaults;
+  const t = api.i18n.useT();
 
   const selected = spots.find((s) => s.id === tool.selectedSpotId) ?? null;
   const sizeVal = Math.round((selected ? selected.radius : tool.size) * 100);
@@ -84,13 +85,13 @@ export function HealPanel() {
   };
 
   return (
-    <Panel title="Heal" defaultOpen>
+    <Panel id="Heal" title={t("Heal")} defaultOpen>
       <div className={cls.panel}>
         <div className={cls.head}>
           <Button
             size="sm"
             active={active}
-            title="Click or drag · drag the source ring to resample"
+            title={t("Click or drag · drag the source ring to resample")}
             onClick={() => {
               if (active) {
                 api.develop.setCanvasTool(null);
@@ -100,24 +101,28 @@ export function HealPanel() {
               }
             }}
           >
-            {active ? "Done" : "Heal"}
+            {t(active ? "Done" : "Heal")}
           </Button>
-          <span className={cls.count} title={`At most ${MAX_SPOTS} spots, ${MAX_RBRUSH} of them brush strokes`}>
-            {filling ? <LoadingDots label="Filling" /> : `${spots.length}/${MAX_SPOTS} spots`}
+          <span className={cls.count} title={t("At most {max} spots, {strokes} of them brush strokes", { max: MAX_SPOTS, strokes: MAX_RBRUSH })}>
+            {filling ? <LoadingDots label={t("Filling")} /> : t("{count}/{max} spots", { count: spots.length, max: MAX_SPOTS })}
           </span>
         </div>
 
         <div className={cls.defaults}>
           <Section
-            title={selected ? "Editing spot" : "New spot defaults"}
+            title={t(selected ? "Editing spot" : "New spot defaults")}
             right={
               selected && (
                 <Button
                   size="sm"
-                  title={`Try another source for this spot${newSourceKey ? ` (${newSourceKey})` : ""}`}
+                  title={
+                    newSourceKey
+                      ? t("Try another source for this spot ({key})", { key: newSourceKey })
+                      : t("Try another source for this spot")
+                  }
                   onClick={newSource}
                 >
-                  New source
+                  {t("New source")}
                 </Button>
               )
             }
@@ -130,10 +135,10 @@ export function HealPanel() {
                   const picked = MODES.find((o) => o.value === m);
                   if (picked) onMode(picked.value);
                 }}
-                options={[...MODES]}
+                options={MODES.map((o) => ({ ...o, label: t(o.label), title: t(o.title) }))}
               />
               <Slider
-                label="Size"
+                label={t("Size")}
                 value={sizeVal}
                 min={1}
                 max={50}
@@ -143,7 +148,7 @@ export function HealPanel() {
                 onCommit={endPreview("size", "Spot Size")}
               />
               <Slider
-                label="Feather"
+                label={t("Feather")}
                 value={featherVal}
                 min={0}
                 max={100}
@@ -153,7 +158,7 @@ export function HealPanel() {
                 onCommit={endPreview("feather", "Spot Feather")}
               />
               <Slider
-                label="Opacity"
+                label={t("Opacity")}
                 value={opacityVal}
                 min={0}
                 max={100}
@@ -169,10 +174,10 @@ export function HealPanel() {
         </div>
 
         {spots.length > 0 && (
-          <List ariaLabel="Spots">
+          <List ariaLabel={t("Spots")}>
             {spots.map((s, i) => {
               const visible = s.visible !== false;
-              const name = `${fillOf(s) ? "Fill" : s.mode === "clone" ? "Clone" : "Heal"} ${i + 1}`;
+              const name = t(fillOf(s) ? "Fill {n}" : s.mode === "clone" ? "Clone {n}" : "Heal {n}", { n: i + 1 });
               return (
                 <ListRow
                   key={s.id}
@@ -188,7 +193,7 @@ export function HealPanel() {
                     removeSpot(s.id);
                     void commitEdit("Delete Spot");
                   }}
-                  removeLabel={`Delete ${name}`}
+                  removeLabel={t("Delete {name}", { name })}
                 />
               );
             })}
